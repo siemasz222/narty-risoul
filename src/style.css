@@ -7,6 +7,8 @@
   --tabs: 68px; --safe-b: env(safe-area-inset-bottom); --safe-t: env(safe-area-inset-top);
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+/* atrybut hidden zawsze ukrywa, nawet gdy element ma własne display (np. lista kamer) */
+[hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; font-family: 'Nunito Variable', 'Nunito', -apple-system, system-ui, sans-serif; background: var(--bg); color: var(--ink); overscroll-behavior: none; }
 svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
@@ -121,7 +123,7 @@ body.has-route .maplibregl-ctrl-bottom-left, body.has-route .maplibregl-ctrl-bot
 #sheet .toggle { box-shadow: none; background: #f6f5ff; padding: 12px 14px; margin-top: 10px; font-size: 15px; }
 .steps { list-style: none; padding: 0; margin: 12px 0 6px; }
 .steps li { display: flex; gap: 12px; padding: 9px 0 9px 12px; border-left: 4px solid #e3e0fb; margin-left: 12px; }
-.steps li.lift { border-left-color: #5b2bff; }
+.steps li.lift { border-left-color: #111; border-left-style: dashed; }
 .steps li.ski { border-left-color: #ff00b8; }
 .steps li.w { border-left-color: #ffb627; }
 .steps li span { font-size: 20px; }

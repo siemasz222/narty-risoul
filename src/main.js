@@ -575,7 +575,7 @@ function renderSheet() {
     <div class="chain">${r.liftList.length ? r.liftList.map((l, i) => `<span class="lchip"><i>${i + 1}</i><b>${esc(l.name)}</b><small>${esc(l.desc)}</small></span>`).join('<span class="arr">→</span>') : '<span class="lchip"><b>Bez wyciągów – tylko zjazd</b></span>'}</div>
     <button class="toggle" id="r-steps">Kroki trasy (${r.steps.length}) <span>${S.stepsOpen ? '▴' : '▾'}</span></button>
     <div class="steps-wrap" ${S.stepsOpen ? '' : 'hidden'}>
-      <ol class="steps">${r.steps.map((s) => `<li class="${s.icon} ${s.warn ? 'w' : ''}"><span>${icon[s.icon]}</span><div><b ${s.diff ? `style="color:${DIFF_COLOR[s.diff]}"` : ''}>${esc(s.text)}</b><small>${esc(s.sub)}</small></div></li>`).join('')}</ol>
+      <ol class="steps">${r.steps.map((s) => `<li class="${s.icon} ${s.warn ? 'w' : ''}" ${s.diff ? `style="border-left-color:${DIFF_COLOR[s.diff]}"` : ''}><span>${icon[s.icon]}</span><div><b ${s.diff ? `style="color:${DIFF_COLOR[s.diff]}"` : ''}>${esc(s.text)}</b><small>${esc(s.sub)}</small></div></li>`).join('')}</ol>
       <p class="muted">Czas to szacunek: zależy od kolejek i otwartych wyciągów.</p>
     </div>`;
   $('#r-close').onclick = clearRoute;

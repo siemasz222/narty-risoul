@@ -45,8 +45,11 @@ function darkenBaseLabels(map) {
 
 export function addSkiLayers(map, ski) {
   darkenBaseLabels(map);
-  if (!map.hasImage('sdt-arrow')) map.addImage('sdt-arrow', arrowImage('#ffffff', '#3a0ca3', 32), { pixelRatio: 2 });
-  if (!map.hasImage('sdt-arrow-lift')) map.addImage('sdt-arrow-lift', arrowImage('#111111', '#ffffff', 26), { pixelRatio: 2 });
+  // strzałki: biały szewron w obwódce koloru trasy (widać go na linii tego samego koloru)
+  const img = (id, fill, stroke, size) => { if (!map.hasImage(id)) map.addImage(id, arrowImage(fill, stroke, size), { pixelRatio: 2 }); };
+  img('sdt-arrow', '#ffffff', '#1b1840', 34);
+  img('sdt-arrow-lift', '#111111', '#ffffff', 30);
+  for (const [d, col] of Object.entries(DIFF_COLOR)) img(`sdt-arrow-${d}`, '#ffffff', col, 30);
   map.addSource('ski', { type: 'geojson', data: ski, attribution: '© OpenStreetMap contributors (ODbL)' });
   const diffColor = ['match', ['get', 'diff'], ...Object.entries(DIFF_COLOR).flat(), '#7d8590'];
   map.addLayer({
@@ -71,10 +74,19 @@ export function addSkiLayers(map, ski) {
     id: 'lifts', type: 'line', source: 'ski', filter: ['==', ['get', 'kind'], 'lift'],
     paint: { 'line-color': '#111', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.4, 16, 3], 'line-dasharray': [3, 1] },
   });
-  // kierunek jazdy wyciągów (w OSM linia wyciągu biegnie z dołu do góry)
+  // kierunki: zjazdu na trasach (w OSM linia trasy biegnie w dół) i wjazdu na wyciągach (z dołu do góry)
+  const arrowLayout = (icon, spacing) => ({
+    'symbol-placement': 'line', 'symbol-spacing': spacing, 'icon-image': icon, 'icon-size': ['interpolate', ['linear'], ['zoom'], 13, 0.75, 16, 1.1],
+    'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true,
+  });
+  const diffKeys = Object.keys(DIFF_COLOR);
   map.addLayer({
-    id: 'lift-arrows', type: 'symbol', source: 'ski', filter: ['==', ['get', 'kind'], 'lift'], minzoom: 13.8,
-    layout: { 'symbol-placement': 'line', 'symbol-spacing': 140, 'icon-image': 'sdt-arrow-lift', 'icon-size': 1, 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true },
+    id: 'piste-arrows', type: 'symbol', source: 'ski', filter: ['==', ['get', 'kind'], 'piste'], minzoom: 13,
+    layout: arrowLayout(['match', ['get', 'diff'], diffKeys, ['concat', 'sdt-arrow-', ['get', 'diff']], 'sdt-arrow-unknown'], 150),
+  });
+  map.addLayer({
+    id: 'lift-arrows', type: 'symbol', source: 'ski', filter: ['==', ['get', 'kind'], 'lift'], minzoom: 13,
+    layout: arrowLayout('sdt-arrow-lift', 120),
   });
   map.addLayer({
     id: 'piste-labels', type: 'symbol', source: 'ski', filter: ['all', ['==', ['get', 'kind'], 'piste'], ['!=', ['get', 'label'], '']],
@@ -89,17 +101,17 @@ export function addSkiLayers(map, ski) {
     paint: { 'text-color': '#000000', 'text-halo-color': '#ffffff', 'text-halo-width': 2.2 },
   });
 
-  // trasa przejazdu: zjazdy różowe, wyciągi fioletowe przerywane, dojścia kropkowane, strzałki kierunku
+  // trasa przejazdu: różowa poświata pod spodem, biała obwódka, a środek w kolorze stoku,
+  // więc widać, czy jedziesz zieloną, niebieską, czerwoną czy czarną; wyciągi czarne przerywane jak na mapie
   map.addSource('route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   const kind = (k) => ['==', ['get', 'kind'], k];
-  map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 13, 'line-opacity': 0.95 } });
-  map.addLayer({ id: 'route-ski', type: 'line', source: 'route', filter: kind('ski'), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ff00b8', 'line-width': 7 } });
-  map.addLayer({ id: 'route-walk', type: 'line', source: 'route', filter: kind('walk'), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ff00b8', 'line-width': 5, 'line-dasharray': [0.6, 1.6] } });
-  map.addLayer({ id: 'route-lift', type: 'line', source: 'route', filter: kind('lift'), paint: { 'line-color': '#5b2bff', 'line-width': 7, 'line-dasharray': [1.4, 0.7] } });
-  map.addLayer({
-    id: 'route-arrows', type: 'symbol', source: 'route',
-    layout: { 'symbol-placement': 'line', 'symbol-spacing': 55, 'icon-image': 'sdt-arrow', 'icon-size': 1, 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true },
-  });
+  const round = { 'line-cap': 'round', 'line-join': 'round' };
+  map.addLayer({ id: 'route-glow', type: 'line', source: 'route', layout: round, paint: { 'line-color': '#ff00b8', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 16, 16, 26], 'line-opacity': 0.55, 'line-blur': 2 } });
+  map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: round, paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 9, 16, 14] } });
+  map.addLayer({ id: 'route-ski', type: 'line', source: 'route', filter: kind('ski'), layout: round, paint: { 'line-color': diffColor, 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 5, 16, 8] } });
+  map.addLayer({ id: 'route-walk', type: 'line', source: 'route', filter: kind('walk'), layout: round, paint: { 'line-color': '#55536e', 'line-width': 4, 'line-dasharray': [0.6, 1.6] } });
+  map.addLayer({ id: 'route-lift', type: 'line', source: 'route', filter: kind('lift'), paint: { 'line-color': '#111111', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 4, 16, 6], 'line-dasharray': [1.6, 0.8] } });
+  map.addLayer({ id: 'route-arrows', type: 'symbol', source: 'route', layout: { ...arrowLayout('sdt-arrow', 60), 'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 0.9, 16, 1.2] } });
 
   const hotelEl = document.createElement('div');
   hotelEl.className = 'marker hotel';
@@ -129,7 +141,7 @@ export function setRoute(map, route, opts = {}) {
   routeMarkers.forEach((m) => m.remove());
   routeMarkers = [];
   const segs = route?.segs || [];
-  src.setData({ type: 'FeatureCollection', features: segs.map((s) => ({ type: 'Feature', properties: { kind: s.kind }, geometry: { type: 'LineString', coordinates: s.coords } })) });
+  src.setData({ type: 'FeatureCollection', features: segs.map((s) => ({ type: 'Feature', properties: { kind: s.kind, diff: s.diff || 'unknown' }, geometry: { type: 'LineString', coordinates: s.coords } })) });
   if (!segs.length) return;
   const pin = (coord, cls, html) => {
     const el = document.createElement('div');

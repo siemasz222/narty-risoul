@@ -114,10 +114,12 @@ export class Router {
       if (cb) coords.push(cb);
       if (ca && cb) {
         const sk = kind === 1 ? 'lift' : kind === 0 ? 'ski' : 'walk';
+        const diff = kind === 0 ? this.g.refs[ref].diff || 'unknown' : null; // zjazd rysujemy w kolorze stoku
         const lastSeg = segs[segs.length - 1];
         const sameLift = lastSeg && lastSeg.kind === 'lift' && lastSeg.ref === ref;
-        if (lastSeg && lastSeg.kind === sk && (sk !== 'lift' || sameLift)) lastSeg.coords.push(cb);
-        else segs.push({ kind: sk, ref, coords: [ca, cb] });
+        const sameSki = lastSeg && lastSeg.kind === 'ski' && lastSeg.diff === diff;
+        if (lastSeg && lastSeg.kind === sk && (sk === 'walk' || sameLift || sameSki)) lastSeg.coords.push(cb);
+        else segs.push({ kind: sk, ref, diff, coords: sk === 'ski' && lastSeg?.kind === 'ski' ? [lastSeg.coords[lastSeg.coords.length - 1], cb] : [ca, cb] });
         if (sk === 'lift' && !sameLift) { const r = this.g.refs[ref]; boards.push({ coord: ca, name: r.name, desc: liftDesc(r) }); }
       }
       const last = steps[steps.length - 1];
