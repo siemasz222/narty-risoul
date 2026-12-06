@@ -11,7 +11,7 @@ export default defineConfig({
       includeAssets: ['icons/*.png'],
       manifest: {
         name: 'Ski Dream Team Risoul',
-        short_name: 'Dream Team',
+        short_name: 'Ski Dream Team',
         description: 'Ski Dream Team: nasza aplikacja na wyjazd do Risoul',
         lang: 'pl',
         start_url: './',

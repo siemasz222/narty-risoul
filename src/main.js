@@ -181,7 +181,7 @@ async function installApp() {
   m.hidden = false;
   m.innerHTML = `<div class="card"><h2>📲 Ikona na ekranie telefonu</h2>
     <ol class="howto">${steps}</ol>
-    <p class="muted">Potem uruchamiaj aplikację z ikony „Dream Team”: otworzy się na pełnym ekranie, a Ty zostaniesz zalogowany.</p>
+    <p class="muted">Potem uruchamiaj aplikację z ikony „Ski Dream Team”: otworzy się na pełnym ekranie, a Ty zostaniesz zalogowany.</p>
     <div class="row"><button class="primary" id="in-x">Rozumiem</button></div></div>`;
   $('#in-x').onclick = () => (m.hidden = true);
 }
