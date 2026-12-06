@@ -1,0 +1,25 @@
+{
+  "name": "narty-risoul",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "osm": "node scripts/fetch-osm.mjs && node scripts/build-graph.mjs",
+    "status": "node scripts/fetch-status.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "maplibre-gl": "^5.24.1"
+  },
+  "devDependencies": {
+    "vite": "^6.4.6",
+    "vite-plugin-pwa": "^2.0.0",
+    "workbox-window": "^7.4.1"
+  },
+  "type": "module"
+}

@@ -1,0 +1,32 @@
+name: Odśwież dane tras (OpenStreetMap)
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 4 * * 1'
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  osm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/fetch-osm.mjs
+      - run: node scripts/build-graph.mjs
+      - name: Zapisz dane
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data-raw/osm.json
+          git diff --cached --quiet || git commit -m "Aktualizacja danych tras z OpenStreetMap"
+          git push
+      - name: Opublikuj aplikację z nowymi danymi
+        run: gh workflow run deploy.yml
+        env:
+          GH_TOKEN: ${{ github.token }}

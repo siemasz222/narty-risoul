@@ -1,0 +1,139 @@
+import { dist, DIFF_PL, fmtDist, fmtMin } from './geo.js';
+
+// Prędkości średnie (m/s) z przerwami, dla poziomu "średnio".
+const PISTE_SPEED = { novice: 4, easy: 5, intermediate: 5.5, advanced: 4.5, expert: 4, freeride: 3, unknown: 4.5 };
+const LEVEL = { wolno: 0.65, srednio: 1, szybko: 1.35 };
+const DRAG = new Set(['drag_lift', 't-bar', 'j-bar', 'platter', 'rope_tow']);
+const HARD = new Set(['advanced', 'expert', 'freeride']);
+const RED = new Set(['intermediate']);
+
+export class Router {
+  constructor(graph) {
+    this.g = graph;
+    const n = graph.nodes.length;
+    this.adj = Array.from({ length: n }, () => []);
+    graph.edges.forEach((e, i) => this.adj[e[0]].push(i));
+  }
+
+  nearestNodes(coord, radius = 300, max = 6) {
+    const out = [];
+    this.g.nodes.forEach((c, i) => {
+      const d = dist(coord, c);
+      if (d <= radius) out.push([i, d]);
+    });
+    out.sort((a, b) => a[1] - b[1]);
+    return out.slice(0, max);
+  }
+
+  edgeCost(e, o) {
+    const [, , len, kind, ref, liftSecs] = e;
+    if (kind === 0) {
+      const r = this.g.refs[ref];
+      let s = len / (PISTE_SPEED[r.diff] || 4.5) / (LEVEL[o.level] || 1);
+      if (o.avoid === 'hard' && HARD.has(r.diff)) s *= 25;
+      if (o.avoid === 'redblack' && (HARD.has(r.diff) || RED.has(r.diff))) s *= 25;
+      return s;
+    }
+    if (kind === 1) {
+      const r = this.g.refs[ref];
+      if (o.closed?.has(r.name)) return Infinity;
+      let s = liftSecs + (o.wait ?? 120);
+      if (o.noDrag && DRAG.has(r.type)) s *= 6;
+      return s;
+    }
+    if (kind === 2) return 15 + len / 1.2;
+    return 30 + len / 0.45; // podejście pod górę
+  }
+
+  // from/to: {node} albo {coord:[lon,lat]}
+  route(from, to, o = {}) {
+    const n = this.g.nodes.length;
+    const S = n, T = n + 1; // węzły wirtualne
+    const dists = new Float64Array(n + 2).fill(Infinity);
+    const prev = new Int32Array(n + 2).fill(-1);
+    const prevEdge = new Array(n + 2);
+    const extraOut = new Map(); // node -> [[to, cost, len]]
+    const add = (a, b, cost, len) => { if (!extraOut.has(a)) extraOut.set(a, []); extraOut.get(a).push([b, cost, len]); };
+
+    let start = S;
+    if (from.node !== undefined) start = from.node;
+    else {
+      const near = this.nearestNodes(from.coord, 400);
+      if (!near.length) return { error: 'Jesteś za daleko od tras i wyciągów (ponad 400 m).' };
+      for (const [i, d] of near) add(S, i, 10 + d / 1.2, d);
+    }
+    let goal = T;
+    if (to.node !== undefined) goal = to.node;
+    else {
+      const near = this.nearestNodes(to.coord, 400);
+      if (!near.length) return { error: 'Cel jest za daleko od tras i wyciągów.' };
+      for (const [i, d] of near) add(i, T, 10 + d / 1.2, d);
+    }
+
+    dists[start] = 0;
+    const heap = [[0, start]];
+    const push = (x) => { heap.push(x); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
+    const pop = () => { const top = heap[0]; const last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return top; };
+
+    while (heap.length) {
+      const [d, u] = pop();
+      if (d > dists[u]) continue;
+      if (u === goal) break;
+      if (u < n) {
+        for (const ei of this.adj[u]) {
+          const e = this.g.edges[ei];
+          const c = this.edgeCost(e, o);
+          if (!Number.isFinite(c)) continue;
+          if (d + c < dists[e[1]]) { dists[e[1]] = d + c; prev[e[1]] = u; prevEdge[e[1]] = { e, c }; push([d + c, e[1]]); }
+        }
+      }
+      for (const [v, c, len] of extraOut.get(u) || []) {
+        if (d + c < dists[v]) { dists[v] = d + c; prev[v] = u; prevEdge[v] = { e: [u, v, len, 2, -1], c }; push([d + c, v]); }
+      }
+    }
+    if (!Number.isFinite(dists[goal])) return { error: 'Nie znalazłem drogi. Możliwe, że brakuje danych o połączeniu tras w tym miejscu.' };
+
+    const path = [];
+    for (let v = goal; v !== start; v = prev[v]) path.push(prevEdge[v]);
+    path.reverse();
+    return this.describe(path, from, to);
+  }
+
+  describe(path, from, to) {
+    const steps = [];
+    const coords = [];
+    const P = (i, fallback) => (i < this.g.nodes.length ? this.g.nodes[i] : fallback);
+    let total = 0;
+    for (const { e, c } of path) {
+      const [a, b, len, kind, ref] = e;
+      total += c;
+      const ca = P(a, from.coord), cb = P(b, to.coord);
+      if (ca) coords.push(ca);
+      if (cb) coords.push(cb);
+      const last = steps[steps.length - 1];
+      const walkLike = kind === 2;
+      if (last && last.kind === kind && (last.ref === ref || walkLike)) { last.len += len; last.secs += c; continue; }
+      steps.push({ kind, ref, len, secs: c });
+    }
+    const text = steps
+      .filter((s) => !(s.kind === 2 && s.len < 25))
+      .map((s) => {
+        const r = s.ref >= 0 ? this.g.refs[s.ref] : null;
+        if (s.kind === 1) return { icon: 'lift', text: `Wjedź: ${r.name}`, sub: `${typePl(r.type)} · ok. ${fmtMin(s.secs)} z kolejką` };
+        if (s.kind === 0) {
+          const nm = r.name || r.ref ? `trasą ${r.name || r.ref}` : 'trasą';
+          return { icon: 'ski', diff: r.diff, text: `Zjedź ${nm}`, sub: `${DIFF_PL[r.diff] || ''} · ${fmtDist(s.len)} · ok. ${fmtMin(s.secs)}` };
+        }
+        if (s.kind === 3) return { icon: 'up', text: `Podejdź pod górę${r?.name ? ` (${r.name})` : ''}`, sub: `${fmtDist(s.len)} · ok. ${fmtMin(s.secs)}`, warn: true };
+        return { icon: 'walk', text: 'Przejdź / podjedź', sub: `${fmtDist(s.len)}` };
+      });
+    const dedup = coords.filter((c, i) => i === 0 || c !== coords[i - 1]);
+    return { secs: total, steps: text, coords: dedup, lifts: steps.filter((s) => s.kind === 1).length };
+  }
+}
+
+const TYPE_PL = {
+  cable_car: 'kolej linowa', gondola: 'gondola', mixed_lift: 'kolej mieszana', chair_lift: 'krzesełko',
+  drag_lift: 'orczyk', 't-bar': 'orczyk', 'j-bar': 'orczyk', platter: 'talerzyk', rope_tow: 'wyciąg linowy', magic_carpet: 'taśma',
+};
+export const typePl = (t) => TYPE_PL[t] || 'wyciąg';

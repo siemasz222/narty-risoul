@@ -1,0 +1,61 @@
+name: Buduj i publikuj
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # co 30 min w godzinach pracy wyciągów (czas UTC; w Risoul +1 h)
+    - cron: '*/30 6-17 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Graf tras z danych OSM
+        run: |
+          [ -f data-raw/osm.json ] || node scripts/fetch-osm.mjs
+          node scripts/build-graph.mjs
+      - name: Status ośrodka
+        run: node scripts/fetch-status.mjs
+        continue-on-error: true
+      - name: Budowa aplikacji
+        run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          VITE_SUPABASE_KEY: ${{ vars.SUPABASE_KEY }}
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: debug
+          path: data-raw/en-direct.*
+          if-no-files-found: ignore
+          retention-days: 3
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
