@@ -27,9 +27,22 @@ function fractionAfter(text, re, maxGap = 200) {
   return open <= total && total > 0 ? { open, total } : null;
 }
 
+// strona ośrodka czasem nie odpowiada: 3 próby z przerwą
+async function getText(url) {
+  let err;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const res = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 (ski-group-pwa)', 'accept-language': 'fr' }, signal: AbortSignal.timeout(20000) });
+      if (res.ok) return await res.text();
+      err = new Error(`HTTP ${res.status}`);
+    } catch (e) { err = e; }
+    await new Promise((r) => setTimeout(r, 5000));
+  }
+  throw err;
+}
+
 try {
-  const res = await fetch(URL_, { headers: { 'user-agent': 'Mozilla/5.0 (ski-group-pwa)', 'accept-language': 'fr' } });
-  const html = await res.text();
+  const html = await getText(URL_);
   await mkdir('data-raw', { recursive: true });
   await writeFile('data-raw/en-direct.html', html);
   const text = toText(html);
@@ -51,8 +64,7 @@ try {
 
 // Pokrywa śnieżna zmierzona w ośrodku (skipass.com): na górze i na dole tras, ostatni opad
 try {
-  const res = await fetch(SNOW_URL, { headers: { 'user-agent': 'Mozilla/5.0 (ski-group-pwa)', 'accept-language': 'fr' } });
-  const text = toText(await res.text()).replace(/&agrave;/g, 'à').replace(/&egrave;/g, 'è');
+  const text = toText(await getText(SNOW_URL)).replace(/&agrave;/g, 'à').replace(/&egrave;/g, 'è');
   const top = /neige en haut des pistes[^.]{0,60}?(\d{1,3})\s*cm/i.exec(text);
   const bottom = /(\d{1,3})\s*cm en bas des pistes/i.exec(text);
   const last = /derni[eè]re chute de neige remonte au (\d{1,2}\/\d{1,2}\/\d{4})\s*\((\d{1,3})\s*cm\)/i.exec(text);
