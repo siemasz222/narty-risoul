@@ -171,17 +171,22 @@ for (const { idxs } of pisteNodes) {
 }
 
 // Hotel
+// Narciarnia jest tuż przy zielonej Pelinche: z hotelu wjeżdża się na nią od razu
+// i nią się wraca. Bez skrótów pieszych na przełaj do innych tras.
+const HOTEL_PISTE = 'Pelinche';
 const hotel = addNode('hotel', [HOTEL.lon, HOTEL.lat], 'hotel');
-for (const [i, d] of near(nodes[hotel], 350)) {
-  if (i === hotel) continue;
-  addEdge(i, hotel, d, 2, -1);
-  addEdge(hotel, i, d, 2, -1);
-}
+const hotelPiste = pisteNodes.filter(({ p }) => refs[p.refIdx].name === HOTEL_PISTE).flatMap(({ idxs }) => idxs);
+if (!hotelPiste.length) throw new Error(`Brak trasy ${HOTEL_PISTE} przy hotelu`);
+const hp = hotelPiste.map((i) => [i, dist(nodes[hotel], nodes[i])]).sort((a, b) => a[1] - b[1]);
+const [entry, entryD] = hp[0];
+addEdge(hotel, entry, entryD, 2, -1); // wyjście z narciarni na trasę
+addEdge(entry, hotel, entryD, 2, -1); // zjazd trasą pod hotel
+console.log(`hotel: wejście na ${HOTEL_PISTE} ${Math.round(entryD)} m od hotelu`);
 
 await mkdir('public/data', { recursive: true });
 await writeFile('public/data/ski.geojson', JSON.stringify({ type: 'FeatureCollection', features }));
 await writeFile('public/data/graph.json', JSON.stringify({
   generated: new Date().toISOString(),
-  nodes, edges, refs, lifts: liftOut, hotel, hotelName: HOTEL.name,
+  nodes, edges, refs, lifts: liftOut, hotel, hotelName: HOTEL.name, hotelPiste: HOTEL_PISTE,
 }));
 console.log(`trasy: ${pistes.length}, wyciągi: ${lifts.length}, węzły: ${nodes.length}, krawędzie: ${edges.length}`);

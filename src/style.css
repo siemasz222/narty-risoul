@@ -75,11 +75,6 @@ details.opts summary { font-size: 14px; padding: 6px 0; }
 #mapbar button { width: 48px; height: 48px; padding: 0; border-radius: 16px; display: flex; align-items: center; justify-content: center; color: var(--violet); }
 #mapbar button.wide { width: auto; padding: 0 14px; font-size: 14px; }
 body:not(.on-map) #mapbar { display: none; }
-#legend { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--tabs) + 22px + var(--safe-b)); display: flex; flex-wrap: nowrap; gap: 10px; border-radius: 16px; padding: 7px 12px; font-size: 12px; font-weight: 800; z-index: 3; pointer-events: none; white-space: nowrap; }
-#legend span { display: inline-flex; align-items: center; gap: 5px; }
-#legend i { width: 16px; height: 5px; border-radius: 3px; display: inline-block; }
-#legend i.lift { background: repeating-linear-gradient(90deg, #111 0 5px, transparent 5px 8px); height: 3px; }
-body.has-route #legend { display: none; }
 .maplibregl-ctrl-top-right { top: var(--safe-t); }
 .maplibregl-ctrl-top-right .maplibregl-ctrl-group { border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); margin: 12px 12px 0 0; }
 .maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right { bottom: calc(var(--tabs) + 14px + var(--safe-b)); }
@@ -237,6 +232,9 @@ body.picking #btn-pick { background: var(--violet); box-shadow: 0 0 0 4px rgba(1
 #pickbar span { flex: 1; }
 #pickbar button { padding: 10px 14px; border-radius: 14px; font-size: 14px; }
 @keyframes pickpulse { 50% { box-shadow: 0 0 0 6px rgba(255, 61, 139, .35); } }
-body.picking #sheet, body.picking #legend, body.picking #btn-offline { display: none !important; }
+body.picking #sheet, body.picking #btn-offline, body.picking #btn-install, body.has-route #btn-install { display: none !important; }
 button.pick-btn { background: #fff; color: var(--violet); border: 2px dashed rgba(106, 47, 240, .45); }
 .marker.person { pointer-events: auto; cursor: pointer; }
+
+.howto { margin: 6px 0 10px; padding-left: 22px; line-height: 1.5; }
+.howto li { margin: 6px 0; }

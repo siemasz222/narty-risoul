@@ -32,6 +32,11 @@ const MOUNTAINS = `<svg class="peaks" viewBox="0 0 400 90" preserveAspectRatio="
   <path d="M0 90 L0 74 L70 40 L120 68 L175 34 L235 72 L290 46 L340 70 L400 52 L400 90 Z" fill="rgba(255,255,255,.35)"/></svg>`;
 
 // ---------------- start ----------------
+// Instalacja na ekranie telefonu: Android (Chrome) daje własne okno, iPhone tylko przez Safari
+let installEvt = null;
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
+addEventListener('appinstalled', () => { installEvt = null; document.querySelector('#btn-install')?.remove(); toast('Gotowe! Ikona Ski Dream Team jest na ekranie telefonu.', 5000); });
 const hashJoin = new URLSearchParams(location.hash.slice(1)).get('join');
 if (hashJoin) { localStorage.setItem('invite', hashJoin); history.replaceState(null, '', location.pathname); }
 // link logowania na kolejnym telefonie: #login=<jednorazowy kod>
@@ -71,11 +76,8 @@ function renderShell() {
     <div id="mapbar">
       <button id="btn-locate" class="glass" title="Pokaż moją pozycję">${I.locate}</button>
       <button id="btn-pick" class="glass" title="Wskaż cel na mapie">🎯</button>
+      ${isStandalone() ? '' : '<button id="btn-install" class="glass wide" title="Dodaj ikonę aplikacji na ekran telefonu">📲 Dodaj ikonę</button>'}
       <button id="btn-offline" class="glass wide" title="Zapisz mapę na telefonie">${localStorage.getItem('offlineAt') ? '✓ Mapa offline' : '⤓ Zapisz mapę'}</button>
-    </div>
-    <div id="legend" class="glass">
-      ${[['novice', 'zielona'], ['easy', 'niebieska'], ['intermediate', 'czerwona'], ['advanced', 'czarna']].map(([d, n]) => `<span><i style="background:${DIFF_COLOR[d]}"></i>${n}</span>`).join('')}
-      <span><i class="lift"></i>wyciąg</span>
     </div>
     <div id="pickbar" class="glass" hidden><span>👆 Dotknij mapy tam, dokąd chcesz dojechać</span><button id="pick-x">Anuluj</button></div>
     <div id="sheet" hidden></div>
@@ -114,6 +116,12 @@ function renderGate(kind) {
       <label ${inv ? 'hidden' : ''}>Kod zaproszenia<input id="j-code" value="${esc(inv)}" autocapitalize="off"></label>
       <button class="primary big" id="j-go">Dołączam</button>
       <p class="err" id="j-err"></p>
+      <details class="small" id="j-has"><summary>Masz już konto na innym telefonie?</summary>
+        <p class="muted">Tam, gdzie aplikacja działa, wejdź w Ekipa → „📱 Zaloguj się na innym telefonie”, skopiuj link i wklej go tutaj (albo poproś admina o link).</p>
+        <label>Link logowania<input id="j-link" autocapitalize="off" placeholder="https://…#login=…"></label>
+        <button id="j-login" class="primary">Zaloguj</button>
+        <p class="err" id="j-lerr"></p>
+      </details>
       ${installHint()}`;
   } else if (kind === 'pending') {
     body = `<h2>Prawie gotowe! ⏳</h2><p>Cześć <b>${esc(S.me.nick)}</b>! Admin musi Cię jeszcze wpuścić. Ta strona odświeży się sama.</p>${installHint()}`;
@@ -123,6 +131,14 @@ function renderGate(kind) {
   } else body = `<h2>Brak zasięgu 📵</h2><p>Otwórz aplikację ponownie, gdy złapiesz internet.</p>`;
   g.innerHTML = `<div class="gate-sky">${MOUNTAINS}</div><div class="card gate-card">${logo}${body}</div>`;
   if (kind === 'join') {
+    $('#j-login').onclick = async () => {
+      const raw = $('#j-link').value.trim();
+      const code = (/login=([A-Za-z0-9]+)/.exec(raw) || [, raw])[1];
+      $('#j-lerr').textContent = '';
+      if (!code) return;
+      try { const r = await rpc('device_login', { p_code: code }, false); setToken(r.token); location.reload(); }
+      catch (e) { $('#j-lerr').textContent = e.message; }
+    };
     $('#j-go').onclick = async () => {
       const nick = $('#j-nick').value.trim(), code = $('#j-code').value.trim();
       $('#j-err').textContent = '';
@@ -134,12 +150,40 @@ function renderGate(kind) {
         location.reload();
       } catch (e) {
         $('#j-err').innerHTML = e.code === 'KSYWA_ZAJETA'
-          ? `Ksywa <b>${esc(nick)}</b> jest już w ekipie. Jeśli to Ty na nowym telefonie lub w innej przeglądarce, otwórz aplikację tam, gdzie już działa, i w zakładce <b>Ekipa</b> stuknij <b>„Zaloguj się na innym telefonie”</b>. Możesz też poprosić admina o link logowania.`
+          ? `Ksywa <b>${esc(nick)}</b> jest już w ekipie. Jeśli to Ty na nowym telefonie lub w innej przeglądarce, otwórz aplikację tam, gdzie już działa, i w zakładce <b>Ekipa</b> stuknij <b>„Zaloguj się na innym telefonie”</b>, a link wklej poniżej. Możesz też poprosić admina o link logowania.`
           : esc(e.message);
+        if (e.code === 'KSYWA_ZAJETA') $('#j-has').open = true;
       }
     };
   }
   if (kind === 'rejected') $('#g-reset').onclick = () => { setToken(null); location.reload(); };
+}
+
+async function installApp() {
+  if (installEvt) {
+    installEvt.prompt();
+    const { outcome } = await installEvt.userChoice;
+    installEvt = null;
+    if (outcome === 'accepted') return;
+  }
+  const ua = navigator.userAgent;
+  const ios = /iphone|ipad|ipod/i.test(ua);
+  const notSafari = ios && /crios|fxios|edgios|fban|fbav|instagram|line\/|whatsapp/i.test(ua);
+  const inApp = /fban|fbav|instagram|whatsapp|; wv\)/i.test(ua);
+  const steps = ios
+    ? `${notSafari ? '<li>Skopiuj link i otwórz go w <b>Safari</b> (na iPhonie ikonę dodaje tylko Safari).</li>' : ''}
+       <li>Stuknij <b>Udostępnij</b> (kwadrat ze strzałką w górę, na dole ekranu).</li>
+       <li>Przewiń i wybierz <b>Do ekranu początkowego</b>.</li><li>Stuknij <b>Dodaj</b>.</li>`
+    : `${inApp ? '<li>Ta strona jest otwarta w komunikatorze. Stuknij ⋮ i wybierz <b>Otwórz w Chrome</b>.</li>' : ''}
+       <li>W Chrome stuknij menu <b>⋮</b> (prawy górny róg).</li>
+       <li>Wybierz <b>Zainstaluj aplikację</b> albo <b>Dodaj do ekranu głównego</b>.</li><li>Potwierdź <b>Zainstaluj</b>.</li>`;
+  const m = $('#modal');
+  m.hidden = false;
+  m.innerHTML = `<div class="card"><h2>📲 Ikona na ekranie telefonu</h2>
+    <ol class="howto">${steps}</ol>
+    <p class="muted">Potem uruchamiaj aplikację z ikony „Dream Team”: otworzy się na pełnym ekranie, a Ty zostaniesz zalogowany.</p>
+    <div class="row"><button class="primary" id="in-x">Rozumiem</button></div></div>`;
+  $('#in-x').onclick = () => (m.hidden = true);
 }
 
 function installHint() {
@@ -171,6 +215,7 @@ async function startApp() {
   if (S.map.loaded()) onLoad(); else S.map.once('load', onLoad);
   $('#btn-locate').onclick = () => { startGeo(true); if (S.pos) S.map.flyTo({ center: [S.pos.lon, S.pos.lat], zoom: 15 }); };
   $('#btn-offline').onclick = offlineDialog;
+  if ($('#btn-install')) $('#btn-install').onclick = installApp;
   $('#btn-pick').onclick = () => (S.picking ? stopPick() : startPick());
   $('#pick-x').onclick = stopPick;
 

@@ -55,7 +55,9 @@ export class Router {
       return s;
     }
     if (kind === 2) return 15 + len / 1.2;
-    return 30 + len / 0.45; // podejście pod górę
+    // podejście pod górę w butach narciarskich: tylko w ostateczności (np. drobny błąd GPS),
+    // zwykle lepiej zjechać do wyciągu
+    return 30 + len / 0.1;
   }
 
   // from/to: {node} albo {coord:[lon,lat]}
@@ -135,9 +137,11 @@ export class Router {
         else segs.push({ kind: sk, ref, diff, coords: sk === 'ski' && lastSeg?.kind === 'ski' ? [lastSeg.coords[lastSeg.coords.length - 1], cb] : [ca, cb] });
         if (sk === 'lift' && !sameLift) { const r = this.g.refs[ref]; boards.push({ coord: ca, name: r.name, desc: liftDesc(r) }); }
       }
+      // wyjście z narciarni hotelu na trasę i powrót do niej: osobny, nazwany krok
+      if (a === this.g.hotel || b === this.g.hotel) { steps.push({ kind, ref: -1, len, secs: c, hotel: a === this.g.hotel ? 'out' : 'in' }); continue; }
       const last = steps[steps.length - 1];
       const walkLike = kind === 2;
-      if (last && last.kind === kind && (last.ref === ref || walkLike)) { last.len += len; last.secs += c; continue; }
+      if (last && !last.hotel && last.kind === kind && (last.ref === ref || walkLike)) { last.len += len; last.secs += c; continue; }
       steps.push({ kind, ref, len, secs: c });
     }
     // Scal kolejne odcinki tej samej trasy (OSM dzieli trasy na wiele kawałków)
@@ -158,8 +162,10 @@ export class Router {
       merged.push({ ...st });
     }
     const text = merged
-      .filter((s) => !(s.kind === 2 && s.len < 25) && !(s.kind === 0 && s.len < 40))
+      .filter((s) => s.hotel || (!(s.kind === 2 && s.len < 25) && !(s.kind === 0 && s.len < 40)))
       .map((s) => {
+        if (s.hotel === 'out') return { icon: 'walk', text: `Z narciarni na trasę ${this.g.hotelPiste || ''}`.trim(), sub: `${fmtDist(s.len)} · ok. ${fmtMin(s.secs)}` };
+        if (s.hotel === 'in') return { icon: 'walk', text: 'Do narciarni hotelu', sub: `${fmtDist(s.len)} · ok. ${fmtMin(s.secs)}` };
         const r = s.ref >= 0 ? this.g.refs[s.ref] : null;
         if (s.kind === 1) return { icon: 'lift', text: `Wjedź: ${r.name}`, sub: `${liftDesc(r)} · ok. ${fmtMin(s.secs)} z kolejką` };
         if (s.kind === 0) {
