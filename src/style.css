@@ -32,12 +32,15 @@ h3 { margin: 22px 0 8px; font-size: 16px; color: var(--blue); text-transform: up
 #badge { position: absolute; top: 6px; right: 26%; background: var(--red); color: #fff; font-style: normal; font-size: 11px; border-radius: 9px; padding: 1px 6px; }
 #mapbar { position: fixed; left: 10px; top: calc(10px + env(safe-area-inset-top)); display: flex; flex-direction: column; gap: 8px; z-index: 4; }
 #mapbar button { width: 44px; height: 44px; padding: 0; font-size: 20px; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
-#pickbar { position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 64px; right: 10px; background: var(--blue); color: #fff; padding: 8px 10px; border-radius: 12px; display: flex; gap: 8px; align-items: center; z-index: 6; }
-#pickbar span { flex: 1; font-size: 14px; }
+#mapbar button.wide { width: auto; padding: 0 12px; font-size: 14px; font-weight: 600; }
+#legend { position: fixed; left: 8px; right: 8px; bottom: calc(var(--tab) + 34px + env(safe-area-inset-bottom)); margin: 0 auto; width: max-content; max-width: calc(100% - 16px); display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 10px; background: rgba(255,255,255,.9); border-radius: 12px; padding: 5px 10px; font-size: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.2); z-index: 3; pointer-events: none; }
+#legend span { display: inline-flex; align-items: center; gap: 4px; }
+#legend i { width: 14px; height: 4px; border-radius: 2px; display: inline-block; }
+#legend i.lift { background: repeating-linear-gradient(90deg, #222 0 5px, transparent 5px 7px); height: 2px; }
 #toast { position: fixed; left: 12px; right: 12px; bottom: calc(var(--tab) + 14px + env(safe-area-inset-bottom)); background: #14202b; color: #fff; padding: 12px 14px; border-radius: 12px; z-index: 30; font-size: 14px; }
 #modal, #gate { position: fixed; inset: 0; background: rgba(10,25,40,.55); z-index: 40; display: flex; align-items: center; justify-content: center; padding: 16px; }
 #gate { background: linear-gradient(160deg, #0b3a5c, #1f6f9f); z-index: 50; }
-#modal[hidden], #gate[hidden], #view[hidden], #toast[hidden], #pickbar[hidden], #mapbar[hidden] { display: none; }
+#modal[hidden], #gate[hidden], #view[hidden], #toast[hidden], #mapbar[hidden] { display: none; }
 #modal .card, #gate .card { width: 100%; max-width: 420px; max-height: 90vh; overflow: auto; }
 .alarm { border: 3px solid var(--red); }
 .alarm h2 { color: var(--red); }
@@ -53,14 +56,16 @@ a.call { display: block; text-align: center; margin-top: 12px; padding: 12px; bo
 .mb { display: flex; gap: 6px; }
 .mb button { padding: 8px 10px; }
 #members { background: #fff; border-radius: 14px; padding: 0 12px; }
-#chat { background: #fff; border-radius: 14px; padding: 6px 12px; max-height: 50vh; overflow-y: auto; }
 .msg { padding: 6px 0; border-bottom: 1px solid #f0f2f5; font-size: 14px; }
-.msg.sos { background: #fde8eb; margin: 0 -12px; padding: 6px 12px; }
-.msg.info { color: var(--blue); }
-.chatbar input { flex: 1; margin: 0; }
-.chatbar button { flex: none; }
-.quick button { flex: none; font-size: 13px; padding: 6px 10px; border-radius: 16px; }
+.sos-list { border-left: 5px solid var(--red); background: #fff6f7; }
+.pending { border-left: 5px solid #f0a500; }
 details summary { margin-top: 10px; color: var(--blue); cursor: pointer; }
+details.small { margin-top: 18px; font-size: 14px; }
+details.opts summary { font-size: 14px; margin-bottom: 4px; }
+.lifts { margin: 10px 0 4px; }
+.lifts small { display: block; color: var(--mut); }
+.lifts b { font-size: 16px; line-height: 1.4; }
+h4 { margin: 16px 0 0; font-size: 14px; color: var(--mut); }
 
 .wcard { background: #fff; border-radius: 14px; padding: 12px; margin: 10px 0; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
 .wtop { display: flex; align-items: center; gap: 10px; }

@@ -13,7 +13,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const S = {
   graph: null, ski: null, router: null, map: null, markers: null,
   me: null, group: null, pos: null, weather: null, status: null,
-  tab: 'map', pick: null, lastSent: 0, lastSentPos: null, watchId: null, route: null,
+  tab: 'map', lastSent: 0, lastSentPos: null, watchId: null, route: null,
   routeForm: { from: 'me', to: 'hotel', level: 'srednio', avoid: 'none', noDrag: false },
 };
 
@@ -43,10 +43,16 @@ function renderShell() {
   document.body.innerHTML = `
     <div id="map"></div>
     <div id="mapbar">
-      <button id="btn-locate" title="Moja pozycja">◎</button>
-      <button id="btn-offline" title="Pobierz mapę offline">⤓</button>
+      <button id="btn-locate" title="Pokaż moją pozycję">◎</button>
+      <button id="btn-offline" class="wide" title="Zapisz mapę na telefonie">${localStorage.getItem('offlineAt') ? '✓ Mapa offline' : '⤓ Zapisz mapę'}</button>
     </div>
-    <div id="pickbar" hidden><span>Dotknij mapy, aby wybrać miejsce zbiórki</span><button id="pick-cancel">Anuluj</button></div>
+    <div id="legend">
+      <span><i style="background:${DIFF_COLOR.novice}"></i>zielona</span>
+      <span><i style="background:${DIFF_COLOR.easy}"></i>niebieska</span>
+      <span><i style="background:${DIFF_COLOR.intermediate}"></i>czerwona</span>
+      <span><i style="background:${DIFF_COLOR.advanced}"></i>czarna</span>
+      <span><i class="lift"></i>wyciąg</span>
+    </div>
     <section id="view" hidden></section>
     <nav id="tabs">
       <button data-tab="map">🗺️<span>Mapa</span></button>
@@ -111,7 +117,7 @@ function installHint() {
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   if (standalone) return '';
   return ios
-    ? `<p class="hint">📲 Na iPhonie otwórz tę stronę w Safari, stuknij <b>Udostępnij</b> i wybierz <b>Do ekranu początkowego</b>. Tylko wtedy działają powiadomienia i tryb offline.</p>`
+    ? `<p class="hint">📲 Na iPhonie otwórz tę stronę w Safari, stuknij <b>Udostępnij</b> i wybierz <b>Do ekranu początkowego</b>. Aplikacja otworzy się wtedy na pełnym ekranie, jak zwykła aplikacja.</p>`
     : `<p class="hint">📲 W Chrome stuknij menu ⋮ i wybierz <b>Zainstaluj aplikację</b> (lub „Dodaj do ekranu głównego”).</p>`;
 }
 
@@ -126,12 +132,6 @@ async function startApp() {
   if (graph) S.router = new Router(graph);
   const onLoad = () => { if (ski) addSkiLayers(S.map, ski); if (S.route) setRoute(S.map, S.route.coords); };
   if (S.map.loaded()) onLoad(); else S.map.once('load', onLoad);
-  S.map.on('click', (e) => {
-    if (!S.pick) return;
-    const cb = S.pick; S.pick = null; $('#pickbar').hidden = true;
-    cb({ lat: e.lngLat.lat, lon: e.lngLat.lng });
-  });
-  $('#pick-cancel').onclick = () => { S.pick = null; $('#pickbar').hidden = true; showTab('group'); };
   $('#btn-locate').onclick = () => { startGeo(true); if (S.pos) S.map.flyTo({ center: [S.pos.lon, S.pos.lat], zoom: 15 }); };
   $('#btn-offline').onclick = offlineDialog;
 
@@ -143,7 +143,7 @@ async function startApp() {
   addEventListener('online', () => { flushQueue(); poll(); });
   refreshCond();
   setInterval(() => { if (!document.hidden) refreshCond(); }, 15 * 60 * 1000);
-  if (!localStorage.getItem('offlineAt')) setTimeout(() => toast('Wskazówka: przycisk ⤓ zapisuje mapę na telefonie na wypadek braku zasięgu.', 6000), 4000);
+  if (!localStorage.getItem('offlineAt')) setTimeout(() => toast('Wskazówka: „Zapisz mapę” w lewym górnym rogu zapisuje mapę na telefonie na wypadek braku zasięgu.', 6000), 4000);
 }
 
 async function fetchJson(u) {
@@ -164,7 +164,6 @@ async function poll() {
   if (queued()) flushQueue();
   if (!S.group) return;
   S.markers.setPeople(S.group.members, S.group.me.id);
-  S.markers.setMeet(S.group.meetpoint);
   checkSos();
   const pend = S.group.pending?.length || 0;
   $('#badge').hidden = !pend; $('#badge').textContent = pend;
@@ -293,61 +292,38 @@ function renderGroup(soft) {
   if (!g) { $('#view').innerHTML = '<p class="muted">Wczytuję grupę…</p>'; return; }
   const v = $('#view');
   const focused = document.activeElement?.id;
-  if (soft && (focused === 'chat-in' || focused === 'mp-title' || $('#modal').hidden === false)) {
+  if (soft && (focused === 'nick' || $('#modal').hidden === false)) {
     // nie przerywaj pisania – odśwież tylko listę osób
     const ml = $('#members'); if (ml) ml.innerHTML = membersHtml();
-    const ch = $('#chat'); if (ch) ch.innerHTML = chatHtml();
     bindMemberButtons();
     return;
   }
   const until = g.me.share_until && new Date(g.me.share_until) > new Date() ? new Date(g.me.share_until) : null;
-  const mp = g.meetpoint;
+  const sos = (g.messages || []).filter((m) => m.kind === 'sos' && Date.now() - new Date(m.t) < 24 * 3600e3);
   v.innerHTML = `
     ${g.offline ? `<p class="warn">Brak zasięgu – dane z ${ago(g.now)}.</p>` : ''}
+    ${g.me.is_admin && g.pending?.length ? pendingHtml() : ''}
     <button class="sos" id="sos">🆘 SOS – potrzebuję pomocy</button>
+    ${queued() ? `<p class="warn">SOS czeka na zasięg i wyśle się automatycznie.</p>` : ''}
+    ${sos.length ? `<div class="card sos-list"><b>Alarmy SOS (ostatnie 24 h)</b>${sos.map((m) => `<div class="msg">
+      <b>${esc(m.nick || '?')}</b> <small>${hhmm(m.t)}</small><div>${esc(m.body)}${m.lat ? ` <a href="#" data-goto="${m.lat},${m.lon}">📍 pokaż</a>` : ''}</div></div>`).join('')}</div>` : ''}
     <div class="card share ${until ? 'on' : ''}">
       <div><b>${until ? '📡 Udostępniasz lokalizację' : '🙈 Lokalizacja ukryta'}</b>
       <div class="muted">${until ? (until.getFullYear() > 2100 ? 'do odwołania' : 'do ' + hhmm(until.toISOString())) + '. Wysyłana tylko, gdy aplikacja jest otwarta.' : 'Inni nie widzą, gdzie jesteś.'}</div></div>
       <div class="row">${until ? '<button id="sh-off">Ukryj mnie</button>' : `
         <button data-sh="1">1 h</button><button data-sh="eod">Do końca dnia</button><button data-sh="inf">Do odwołania</button>`}</div>
     </div>
-    <h3>Zbiórka</h3>
-    <div class="card">${mp ? `<b>📍 ${esc(mp.title)}</b>${mp.meet_at ? ` o <b>${hhmm(mp.meet_at)}</b>` : ''}
-        <div class="muted">${esc(placeOf(mp))} · ustawił(a) ${esc(mp.by || '?')} ${ago(mp.t)}</div>
-        <div class="row"><button id="mp-route">🧭 Trasa na zbiórkę</button><button id="mp-show">Pokaż na mapie</button></div>` : '<p class="muted">Brak zbiórki.</p>'}
-      <details ${mp ? '' : 'open'}><summary>Ustaw nową zbiórkę</summary>
-        <label>Opis<input id="mp-title" maxlength="80" placeholder="np. Obiad w restauracji, kawa na górze"></label>
-        <label>Godzina<input id="mp-time" type="time"></label>
-        <label>Miejsce<select id="mp-where">
-          <option value="pick">Wskażę na mapie</option>
-          <option value="me">Moja pozycja</option>
-          ${liftOptions('lift:')}
-        </select></label>
-        <button class="primary" id="mp-save">Ustaw zbiórkę</button>
-      </details>
-    </div>
     <h3>Grupa (${g.members.length})</h3>
     <div id="members">${membersHtml()}</div>
-    <h3>Czat</h3>
-    <div id="chat">${chatHtml()}</div>
-    <div class="row chatbar"><input id="chat-in" maxlength="500" placeholder="Napisz do grupy…"><button id="chat-send">Wyślij</button></div>
-    <div class="row quick">${['Jestem na dole', 'Jadę na górę', 'Idę na obiad', 'Wracam do hotelu', 'Poczekajcie!'].map((q) => `<button data-q="${q}">${q}</button>`).join('')}</div>
-    <h3>Moje konto</h3>
-    <div class="card"><label>Ksywa<input id="nick" value="${esc(g.me.nick)}" maxlength="24"></label><button id="nick-save">Zmień ksywę</button></div>
     ${g.me.is_admin ? adminHtml() : ''}
+    <details class="small"><summary>Zmień swoją ksywę</summary>
+      <div class="card"><label>Ksywa<input id="nick" value="${esc(g.me.nick)}" maxlength="24"></label><button id="nick-save">Zapisz</button></div>
+    </details>
     <p class="foot">Wersja ${__BUILD__}</p>`;
 
   v.querySelectorAll('[data-sh]').forEach((b) => (b.onclick = () => setSharing(b.dataset.sh)));
   $('#sh-off') && ($('#sh-off').onclick = () => setSharing(null));
   $('#sos').onclick = sosDialog;
-  $('#mp-save').onclick = saveMeet;
-  if (mp) {
-    $('#mp-route').onclick = () => goRoute({ to: 'meet' });
-    $('#mp-show').onclick = () => { showTab('map'); S.map.flyTo({ center: [mp.lon, mp.lat], zoom: 15 }); };
-  }
-  $('#chat-send').onclick = () => sendChat($('#chat-in').value);
-  $('#chat-in').onkeydown = (e) => { if (e.key === 'Enter') sendChat($('#chat-in').value); };
-  v.querySelectorAll('[data-q]').forEach((b) => (b.onclick = () => sendChat(b.dataset.q + (S.pos && S.graph ? ` (${describePlace(S.pos, S.graph, S.ski)})` : ''))));
   $('#nick-save').onclick = async () => { try { await rpc('set_nick', { p_nick: $('#nick').value }); toast('Zmieniono ksywę.'); poll(); } catch (e) { toast(e.message); } };
   bindMemberButtons();
   if (g.me.is_admin) bindAdmin();
@@ -360,9 +336,11 @@ function membersHtml() {
   return g.members.map((m) => {
     const me = m.id === g.me.id;
     const pos = me ? (sharing() && S.pos ? { ...S.pos, t: new Date(S.pos.t).toISOString() } : null) : m.pos;
-    const stale = pos && Date.now() - new Date(pos.t).getTime() > 10 * 60 * 1000;
-    let where = 'nie udostępnia lokalizacji';
-    if (pos) where = `${placeOf(pos)} · ${ago(pos.t)}`;
+    const stale = !me && (!pos || Date.now() - new Date(pos.t).getTime() > 10 * 60 * 1000);
+    let where;
+    if (pos) where = me ? placeOf(pos) : `${placeOf(pos)} · ${seenAt(pos.t)}`;
+    else if (me) where = 'nie udostępniasz lokalizacji';
+    else where = `ukrywa lokalizację · ostatnio w aplikacji ${seenAt(m.last_seen)}`;
     let eta = '';
     if (pos && !me && S.pos && S.router) {
       const r = S.router.route({ coord: [S.pos.lon, S.pos.lat] }, { coord: [pos.lon, pos.lat] }, S.routeForm);
@@ -384,13 +362,15 @@ function bindMemberButtons() {
   document.querySelectorAll('[data-route]').forEach((b) => (b.onclick = () => goRoute({ to: 'm:' + b.dataset.route })));
 }
 
-function chatHtml() {
-  const msgs = (S.group.messages || []).slice(-40);
-  if (!msgs.length) return '<p class="muted">Brak wiadomości.</p>';
-  return msgs.map((m) => `<div class="msg ${m.kind}"><b>${esc(m.nick || 'system')}</b> <small>${hhmm(m.t)}</small>
-    <div>${esc(m.body)}${m.lat ? ` <a href="#" data-goto="${m.lat},${m.lon}">📍</a>` : ''}</div></div>`).join('')
-    + (queued() ? `<p class="warn">${queued()} wiadomość czeka na zasięg.</p>` : '');
+// „o 14:32 (5 min temu)”, a dla starszych dni „6 gru o 14:32”
+function seenAt(iso) {
+  if (!iso) return 'jeszcze nie';
+  const d = new Date(iso);
+  const sameDay = d.toLocaleDateString('pl-PL', { timeZone: 'Europe/Paris' }) === new Date().toLocaleDateString('pl-PL', { timeZone: 'Europe/Paris' });
+  if (!sameDay) return `${d.toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', timeZone: 'Europe/Paris' })} o ${hhmm(iso)}`;
+  return `o ${hhmm(iso)} (${ago(iso)})`;
 }
+
 document.addEventListener('click', (e) => {
   const a = e.target.closest('[data-goto]');
   if (!a) return;
@@ -399,18 +379,14 @@ document.addEventListener('click', (e) => {
   showTab('map'); S.map.flyTo({ center: [lon, lat], zoom: 15.5 });
 });
 
-async function sendChat(text, kind = 'chat') {
-  text = (text || '').trim();
-  if (!text) return;
-  const args = { p_body: text, p_kind: kind, p_lat: S.pos?.lat ?? null, p_lon: S.pos?.lon ?? null };
-  if (kind === 'chat') { args.p_lat = null; args.p_lon = null; }
-  try { await rpc('post_message', args); }
+async function sendSos(text, p) {
+  const args = { p_body: text, p_kind: 'sos', p_lat: p?.lat ?? null, p_lon: p?.lon ?? null };
+  try { await rpc('post_message', args); toast('SOS wysłany do grupy.'); }
   catch (e) {
     if (e.code !== 'OFFLINE') return toast(e.message);
     queueMessage(args);
-    toast('Brak zasięgu. Wyślę, gdy telefon złapie internet.');
+    toast('Brak zasięgu. SOS wyśle się, gdy telefon złapie internet. Dzwoń 112!', 8000);
   }
-  const ci = $('#chat-in'); if (ci) ci.value = '';
   poll();
 }
 
@@ -434,21 +410,6 @@ function liftOptions(prefix, selected) {
     .map((l, i) => `<option value="${prefix}${S.graph.lifts.indexOf(l)}" ${selected === prefix + S.graph.lifts.indexOf(l) ? 'selected' : ''}>${esc(l.name)} (${typePl(l.type)})</option>`).join('');
 }
 
-async function saveMeet() {
-  const title = $('#mp-title').value.trim() || 'Zbiórka';
-  const tv = $('#mp-time').value;
-  let at = null;
-  if (tv) { at = new Date(); const [h, m] = tv.split(':'); at.setHours(+h, +m, 0, 0); }
-  const where = $('#mp-where').value;
-  const save = async (p) => {
-    try { await rpc('set_meetpoint', { p_title: title, p_lat: p.lat, p_lon: p.lon, p_meet_at: at?.toISOString() ?? null }); toast('Zbiórka ustawiona.'); await poll(); showTab('group'); }
-    catch (e) { toast(e.message); }
-  };
-  if (where === 'me') { if (!S.pos) { startGeo(true); return toast('Czekam na Twoją pozycję GPS, spróbuj za chwilę.'); } return save(S.pos); }
-  if (where.startsWith('lift:')) { const l = S.graph.lifts[+where.slice(5)]; const [lon, lat] = S.graph.nodes[l.bottom]; return save({ lat, lon }); }
-  showTab('map'); $('#pickbar').hidden = false; S.pick = save;
-}
-
 // ---------------- SOS ----------------
 function sosDialog() {
   const m = $('#modal');
@@ -470,8 +431,7 @@ function sosDialog() {
     const place = p && S.graph ? describePlace(p, S.graph, S.ski) : 'pozycja nieznana';
     const body = `SOS! ${$('#sos-txt').value.trim()} (${place})`.replace('  ', ' ');
     m.hidden = true;
-    await sendChat(body, 'sos');
-    toast('SOS wysłany do grupy.');
+    await sendSos(body, p);
   };
 }
 
@@ -496,15 +456,17 @@ function checkSos() {
 }
 
 // ---------------- admin ----------------
+function pendingHtml() {
+  const g = S.group;
+  return `<div class="card pending"><b>Chcą dołączyć (${g.pending.length})</b>
+      ${g.pending.map((p) => `<div class="member"><div class="mi"><b>${esc(p.nick)}</b><div class="muted">${ago(p.t)}</div></div>
+        <div class="mb"><button data-ok="${p.id}">✅ Wpuść</button><button data-no="${p.id}">❌</button></div></div>`).join('')}
+    </div>`;
+}
 function adminHtml() {
   const g = S.group;
   const link = `${location.origin}${location.pathname}#join=${g.invite}`;
   return `<h3>Panel admina</h3>
-    <div class="card">
-      <b>Oczekują na zatwierdzenie (${g.pending.length})</b>
-      ${g.pending.map((p) => `<div class="member"><div class="mi"><b>${esc(p.nick)}</b><div class="muted">${ago(p.t)}</div></div>
-        <div class="mb"><button data-ok="${p.id}">✅</button><button data-no="${p.id}">❌</button></div></div>`).join('') || '<p class="muted">Nikt nie czeka.</p>'}
-    </div>
     <div class="card"><b>Link z zaproszeniem</b><p class="muted break">${esc(link)}</p>
       <div class="row"><button id="inv-share">Udostępnij link</button><button id="inv-new">Nowy kod</button></div>
       <p class="muted">Nowy kod unieważnia stary link (osoby już w grupie zostają).</p></div>
@@ -512,8 +474,8 @@ function adminHtml() {
       ${g.members.filter((m) => m.id !== g.me.id).map((m) => `<div class="member"><div class="mi"><b>${esc(m.nick)}</b>${m.is_admin ? ' ⭐ admin' : ''}</div>
         <div class="mb"><button data-adm="${m.id}" data-v="${m.is_admin ? 0 : 1}">${m.is_admin ? 'Odbierz ⭐' : 'Daj ⭐'}</button><button data-rm="${m.id}">Usuń</button></div></div>`).join('') || '<p class="muted">Brak innych osób.</p>'}
     </div>
-    <div class="card"><b>Porządki</b>
-      <div class="row"><button id="adm-clear">Wyczyść czat i zbiórki</button><button id="adm-wipe" class="danger">Usuń wszystkie dane grupy</button></div></div>`;
+    <div class="card"><b>Po wyjeździe</b>
+      <div class="row"><button id="adm-wipe" class="danger">Usuń wszystkie dane grupy</button></div></div>`;
 }
 function bindAdmin() {
   const g = S.group;
@@ -529,8 +491,7 @@ function bindAdmin() {
     else { await navigator.clipboard?.writeText(link); toast('Skopiowano link.'); }
   };
   $('#inv-new').onclick = () => confirmDo('Utworzyć nowy kod? Stary link przestanie działać.', () => act('admin_new_invite', {}, 'Nowy kod gotowy.'));
-  $('#adm-clear').onclick = () => confirmDo('Usunąć wszystkie wiadomości i zbiórki?', () => act('admin_clear_chat', {}, 'Wyczyszczono.'));
-  $('#adm-wipe').onclick = () => confirmDo('Usunąć WSZYSTKIE dane grupy: osoby, pozycje, czat? Zostaje tylko Twoje konto.', () => act('admin_wipe', {}, 'Dane usunięte.'));
+  $('#adm-wipe').onclick = () => confirmDo('Usunąć WSZYSTKIE dane grupy: osoby, pozycje, alarmy? Zostaje tylko Twoje konto.', () => act('admin_wipe', {}, 'Dane usunięte.'));
 }
 function confirmDo(q, fn) {
   const m = $('#modal');
@@ -558,16 +519,17 @@ function renderRoute() {
         <optgroup label="Dolna stacja wyciągu">${liftOptions('bot:', f.from)}</optgroup></select></label>
       <label>Dokąd<select id="r-to">
         <option value="hotel">🏨 Hotel MMV Le Silvana</option>
-        ${g?.meetpoint ? `<option value="meet">📍 Zbiórka: ${esc(g.meetpoint.title)}</option>` : ''}
         ${people.length ? `<optgroup label="Do znajomego">${people.map((m) => `<option value="m:${m.id}">👤 ${esc(m.nick)}</option>`).join('')}</optgroup>` : ''}
         <optgroup label="Dolna stacja wyciągu">${liftOptions('bot:', f.to)}</optgroup>
         ${f.to?.startsWith('c:') ? `<option value="${f.to}">🆘 Miejsce SOS</option>` : ''}
       </select></label>
-      <div class="row2">
-        <label>Tempo<select id="r-level"><option value="wolno">Spokojnie</option><option value="srednio">Średnio</option><option value="szybko">Szybko</option></select></label>
-        <label>Trasy<select id="r-avoid"><option value="none">Wszystkie</option><option value="hard">Bez czarnych</option><option value="redblack">Tylko zielone i niebieskie</option></select></label>
-      </div>
-      <label class="chk"><input type="checkbox" id="r-drag" ${f.noDrag ? 'checked' : ''}> Unikaj orczyków</label>
+      <details class="opts" ${f.level !== 'srednio' || f.avoid !== 'none' || f.noDrag ? 'open' : ''}><summary>Opcje: tempo, trudność tras, orczyki</summary>
+        <div class="row2">
+          <label>Tempo<select id="r-level"><option value="wolno">Spokojnie</option><option value="srednio">Średnio</option><option value="szybko">Szybko</option></select></label>
+          <label>Trasy<select id="r-avoid"><option value="none">Wszystkie</option><option value="hard">Bez czarnych</option><option value="redblack">Tylko zielone i niebieskie</option></select></label>
+        </div>
+        <label class="chk"><input type="checkbox" id="r-drag" ${f.noDrag ? 'checked' : ''}> Unikaj orczyków i talerzyków</label>
+      </details>
       <button class="primary" id="r-go">Wyznacz trasę</button>
     </div>
     <div id="r-out"></div>`;
@@ -583,7 +545,6 @@ function endpoint(v, isFrom) {
   const g = S.graph;
   if (v === 'me') { if (!S.pos) return { error: 'Brak pozycji GPS. Stuknij ◎ na mapie albo wybierz wyciąg jako start.' }; return { coord: [S.pos.lon, S.pos.lat] }; }
   if (v === 'hotel') return { node: g.hotel };
-  if (v === 'meet') { const mp = S.group?.meetpoint; return mp ? { coord: [mp.lon, mp.lat] } : { error: 'Brak zbiórki.' }; }
   if (v.startsWith('m:')) { const m = S.group?.members.find((x) => x.id === v.slice(2)); return m?.pos ? { coord: [m.pos.lon, m.pos.lat] } : { error: 'Ta osoba nie udostępnia lokalizacji.' }; }
   if (v.startsWith('c:')) { const [lat, lon] = v.slice(2).split(',').map(Number); return { coord: [lon, lat] }; }
   if (v.startsWith('top:')) return { node: g.lifts[+v.slice(4)].top };
@@ -608,9 +569,11 @@ function showRouteResult(r) {
   if (r.error) { out.innerHTML = `<p class="warn">${esc(r.error)}</p>`; return; }
   const icon = { lift: '🚡', ski: '⛷️', walk: '🚶', up: '⬆️' };
   const arrive = new Date(Date.now() + r.secs * 1000);
-  out.innerHTML = `<div class="card"><div class="eta"><b>ok. ${fmtMin(r.secs)}</b><span>na miejscu ok. ${arrive.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })} · wyciągi: ${r.lifts}</span></div>
-    <ol class="steps">${r.steps.map((s) => `<li class="${s.warn ? 'w' : ''}"><span>${icon[s.icon]}</span><div><b ${s.diff ? `style="color:${DIFF_COLOR[s.diff]}"` : ''}>${esc(s.text)}</b><small>${esc(s.sub)}</small></div></li>`).join('')}</ol>
+  out.innerHTML = `<div class="card"><div class="eta"><b>ok. ${fmtMin(r.secs)}</b><span>na miejscu ok. ${arrive.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}</span></div>
+    <div class="lifts">${r.liftNames.length ? `<small>Wyciągi po kolei (${r.liftNames.length}):</small><b>${r.liftNames.map(esc).join(' → ')}</b>` : '<b>Bez wyciągów, tylko zjazd</b>'}</div>
     <div class="row"><button class="primary" id="r-map">Pokaż na mapie</button><button id="r-clear">Wyczyść</button></div>
+    <h4>Krok po kroku</h4>
+    <ol class="steps">${r.steps.map((s) => `<li class="${s.warn ? 'w' : ''}"><span>${icon[s.icon]}</span><div><b ${s.diff ? `style="color:${DIFF_COLOR[s.diff]}"` : ''}>${esc(s.text)}</b><small>${esc(s.sub)}</small></div></li>`).join('')}</ol>
     <p class="muted">Czas jest szacunkiem: zależy od kolejek, warunków i otwartych wyciągów. Sprawdź, czy wyciągi na trasie działają.</p></div>`;
   $('#r-map').onclick = () => { showTab('map'); setRoute(S.map, r.coords); };
   $('#r-clear').onclick = () => { S.route = null; setRoute(S.map, null); out.innerHTML = ''; };
@@ -632,6 +595,7 @@ function offlineDialog() {
     try {
       const r = await downloadOffline(S.map, (d, t) => ($('#off-prog').textContent = `Pobrano ${d} z ${t}…`));
       $('#off-prog').textContent = r.failed ? `Gotowe, ale ${r.failed} elementów się nie pobrało. Spróbuj ponownie.` : 'Gotowe. Mapa działa teraz bez internetu.';
+      if (!r.failed) $('#btn-offline').textContent = '✓ Mapa offline';
     } catch { $('#off-prog').textContent = 'Nie udało się. Sprawdź połączenie.'; }
     $('#off-go').disabled = false;
   };

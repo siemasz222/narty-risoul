@@ -106,14 +106,6 @@ export class Markers {
     }
     for (const [id, mk] of this.people) if (!keep.has(id)) { mk.remove(); this.people.delete(id); }
   }
-  setMeet(mp) {
-    if (this.meet) { this.meet.remove(); this.meet = null; }
-    if (!mp) return;
-    const el = document.createElement('div');
-    el.className = 'marker meet';
-    el.innerHTML = `<span>📍</span><b>${esc(mp.title)}</b>`;
-    this.meet = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([mp.lon, mp.lat]).addTo(this.map);
-  }
   setMe(pos) {
     if (!pos) return;
     if (!this.me) {

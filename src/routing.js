@@ -124,10 +124,11 @@ export class Router {
       if (last && st.kind === 0 && last.kind === 0) {
         const a = R(last), b = R(st);
         const same = (a.name || a.ref) === (b.name || b.ref) && a.diff === b.diff;
-        const tinyB = st.len < 150 && !(b.name || b.ref);
+        const noNameB = !(b.name || b.ref), noNameA = !(a.name || a.ref);
         const tinyA = last.len < 60;
-        if (same || tinyB) { last.len += st.len; last.secs += st.secs; continue; }
-        if (tinyA) { last.len += st.len; last.secs += st.secs; last.ref = st.ref; continue; }
+        // kawałek bez nazwy doklejamy do poprzedniego zjazdu; poprzedni bez nazwy przejmuje nazwę następnego
+        if (same || noNameB) { last.len += st.len; last.secs += st.secs; continue; }
+        if (tinyA || noNameA) { last.len += st.len; last.secs += st.secs; last.ref = st.ref; continue; }
       }
       merged.push({ ...st });
     }
@@ -144,7 +145,8 @@ export class Router {
         return { icon: 'walk', text: 'Przejdź / podjedź', sub: `${fmtDist(s.len)} · ok. ${fmtMin(s.secs)}` };
       });
     const dedup = coords.filter((c, i) => i === 0 || c !== coords[i - 1]);
-    return { secs: total, steps: text, coords: dedup, lifts: steps.filter((s) => s.kind === 1).length };
+    const liftNames = steps.filter((s) => s.kind === 1).map((s) => this.g.refs[s.ref].name);
+    return { secs: total, steps: text, coords: dedup, lifts: liftNames.length, liftNames };
   }
 }
 

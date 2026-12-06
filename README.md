@@ -7,7 +7,7 @@ Prywatna aplikacja webowa (PWA) dla grupy znajomych na wyjazd narciarski do Riso
 - Grupa z adminem zatwierdzającym osoby, widoczność po ksywach
 - Lokalizacja znajomych za zgodą i opis „przy którym wyciągu”
 - Nawigacja po wyciągach i trasach z czasem dojazdu, powrót do hotelu MMV Le Silvana
-- Zbiórki, czat, SOS
+- SOS z pozycją dla całej grupy
 
 ## Jak to działa
 
