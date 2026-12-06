@@ -1,7 +1,8 @@
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { MAP_STYLE, CENTER, HOTEL, BBOX } from './config.js';
-import { DIFF_COLOR } from './geo.js';
+import { DIFF_COLOR, personColor } from './geo.js';
+import { liftDesc } from './routing.js';
 
 export function createMap(el) {
   const map = new maplibregl.Map({
@@ -18,53 +19,99 @@ export function createMap(el) {
   return map;
 }
 
+// Strzałka (szewron) skierowana w prawo = w kierunku linii
+function arrowImage(fill, stroke, size = 28) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  g.lineJoin = 'round'; g.lineCap = 'round';
+  const path = () => { g.beginPath(); g.moveTo(size * 0.3, size * 0.2); g.lineTo(size * 0.72, size * 0.5); g.lineTo(size * 0.3, size * 0.8); };
+  path(); g.strokeStyle = stroke; g.lineWidth = size * 0.28; g.stroke();
+  path(); g.strokeStyle = fill; g.lineWidth = size * 0.14; g.stroke();
+  return g.getImageData(0, 0, size, size);
+}
+
+// Opisy z mapy bazowej (miejscowości, szczyty, drogi) na czarno z białą obwódką
+function darkenBaseLabels(map) {
+  for (const l of map.getStyle().layers) {
+    if (l.type !== 'symbol' || !l.layout?.['text-field']) continue;
+    try {
+      map.setPaintProperty(l.id, 'text-color', '#111111');
+      map.setPaintProperty(l.id, 'text-halo-color', '#ffffff');
+      map.setPaintProperty(l.id, 'text-halo-width', 1.6);
+    } catch { /* warstwa bez tekstu */ }
+  }
+}
+
 export function addSkiLayers(map, ski) {
+  darkenBaseLabels(map);
+  if (!map.hasImage('sdt-arrow')) map.addImage('sdt-arrow', arrowImage('#ffffff', '#3a0ca3', 32), { pixelRatio: 2 });
+  if (!map.hasImage('sdt-arrow-lift')) map.addImage('sdt-arrow-lift', arrowImage('#111111', '#ffffff', 26), { pixelRatio: 2 });
   map.addSource('ski', { type: 'geojson', data: ski, attribution: '© OpenStreetMap contributors (ODbL)' });
-  const diffColor = ['match', ['get', 'diff'], ...Object.entries(DIFF_COLOR).flat(), '#8a8f98'];
+  const diffColor = ['match', ['get', 'diff'], ...Object.entries(DIFF_COLOR).flat(), '#7d8590'];
   map.addLayer({
     id: 'pistes-casing', type: 'line', source: 'ski', filter: ['==', ['get', 'kind'], 'piste'],
-    paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 3, 16, 8], 'line-opacity': 0.8 },
+    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 4, 16, 10], 'line-opacity': 0.9 },
   });
   map.addLayer({
     id: 'pistes', type: 'line', source: 'ski', filter: ['==', ['get', 'kind'], 'piste'],
     layout: { 'line-cap': 'round', 'line-join': 'round' },
     paint: {
       'line-color': diffColor,
-      'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.6, 16, 5],
+      'line-width': ['interpolate', ['linear'], ['zoom'], 12, 2.4, 16, 6.5],
       'line-dasharray': ['case', ['==', ['get', 'diff'], 'freeride'], ['literal', [2, 2]], ['literal', [1, 0]]],
     },
   });
   map.addLayer({
+    id: 'lifts-casing', type: 'line', source: 'ski', filter: ['==', ['get', 'kind'], 'lift'],
+    paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 3, 16, 6], 'line-opacity': 0.8 },
+  });
+  map.addLayer({
     id: 'lifts', type: 'line', source: 'ski', filter: ['==', ['get', 'kind'], 'lift'],
-    paint: { 'line-color': '#222', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.2, 16, 2.5], 'line-dasharray': [3, 1] },
+    paint: { 'line-color': '#111', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.4, 16, 3], 'line-dasharray': [3, 1] },
+  });
+  // kierunek jazdy wyciągów (w OSM linia wyciągu biegnie z dołu do góry)
+  map.addLayer({
+    id: 'lift-arrows', type: 'symbol', source: 'ski', filter: ['==', ['get', 'kind'], 'lift'], minzoom: 13.8,
+    layout: { 'symbol-placement': 'line', 'symbol-spacing': 140, 'icon-image': 'sdt-arrow-lift', 'icon-size': 1, 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true },
   });
   map.addLayer({
     id: 'piste-labels', type: 'symbol', source: 'ski', filter: ['all', ['==', ['get', 'kind'], 'piste'], ['!=', ['get', 'label'], '']],
     minzoom: 13.5,
-    layout: { 'symbol-placement': 'line', 'text-field': ['get', 'label'], 'text-size': 12, 'text-font': ['Noto Sans Regular'] },
-    paint: { 'text-color': diffColor, 'text-halo-color': '#fff', 'text-halo-width': 1.6 },
+    layout: { 'symbol-placement': 'line', 'text-field': ['get', 'label'], 'text-size': 13, 'text-font': ['Noto Sans Bold'] },
+    paint: { 'text-color': '#000000', 'text-halo-color': '#ffffff', 'text-halo-width': 2 },
   });
   map.addLayer({
     id: 'lift-labels', type: 'symbol', source: 'ski', filter: ['==', ['get', 'kind'], 'lift'],
     minzoom: 12.5,
-    layout: { 'symbol-placement': 'line', 'text-field': ['get', 'label'], 'text-size': 12, 'text-font': ['Noto Sans Bold'] },
-    paint: { 'text-color': '#111', 'text-halo-color': '#fff', 'text-halo-width': 1.8 },
+    layout: { 'symbol-placement': 'line', 'text-field': ['get', 'label'], 'text-size': 13, 'text-font': ['Noto Sans Bold'] },
+    paint: { 'text-color': '#000000', 'text-halo-color': '#ffffff', 'text-halo-width': 2.2 },
   });
+
+  // trasa przejazdu: zjazdy różowe, wyciągi fioletowe przerywane, dojścia kropkowane, strzałki kierunku
   map.addSource('route', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-  map.addLayer({ id: 'route-casing', type: 'line', source: 'route', paint: { 'line-color': '#fff', 'line-width': 9, 'line-opacity': 0.9 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
-  map.addLayer({ id: 'route', type: 'line', source: 'route', paint: { 'line-color': '#ff00aa', 'line-width': 5 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
+  const kind = (k) => ['==', ['get', 'kind'], k];
+  map.addLayer({ id: 'route-casing', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 13, 'line-opacity': 0.95 } });
+  map.addLayer({ id: 'route-ski', type: 'line', source: 'route', filter: kind('ski'), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ff00b8', 'line-width': 7 } });
+  map.addLayer({ id: 'route-walk', type: 'line', source: 'route', filter: kind('walk'), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ff00b8', 'line-width': 5, 'line-dasharray': [0.6, 1.6] } });
+  map.addLayer({ id: 'route-lift', type: 'line', source: 'route', filter: kind('lift'), paint: { 'line-color': '#5b2bff', 'line-width': 7, 'line-dasharray': [1.4, 0.7] } });
+  map.addLayer({
+    id: 'route-arrows', type: 'symbol', source: 'route',
+    layout: { 'symbol-placement': 'line', 'symbol-spacing': 55, 'icon-image': 'sdt-arrow', 'icon-size': 1, 'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true },
+  });
 
   const hotelEl = document.createElement('div');
   hotelEl.className = 'marker hotel';
   hotelEl.innerHTML = '<span>🏨</span><b>Hotel</b>';
-  new maplibregl.Marker({ element: hotelEl }).setLngLat([HOTEL.lon, HOTEL.lat]).addTo(map);
+  new maplibregl.Marker({ element: hotelEl, anchor: 'bottom' }).setLngLat([HOTEL.lon, HOTEL.lat]).addTo(map);
 
   map.on('click', (e) => {
     const f = map.queryRenderedFeatures(e.point, { layers: ['pistes', 'lifts'] })[0];
     if (!f) return;
     const p = f.properties;
     const html = p.kind === 'lift'
-      ? `<b>${esc(p.name)}</b><br>${esc(p.typePl)}`
+      ? `<b>${esc(p.name)}</b><br>${esc(liftDesc({ type: p.type, seats: +p.seats || null }))}`
       : `<b>${esc(p.name || p.ref || 'Trasa')}</b><br>${esc(diffPl(p.diff))}`;
     new maplibregl.Popup({ closeButton: false }).setLngLat(e.lngLat).setHTML(html).addTo(map);
   });
@@ -74,19 +121,39 @@ const DPL = { novice: 'zielona', easy: 'niebieska', intermediate: 'czerwona', ad
 const diffPl = (d) => DPL[d] || 'trasa';
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-export function setRoute(map, coords) {
+// Rysuje trasę (wynik Router.route) albo czyści ją, gdy route = null
+let routeMarkers = [];
+export function setRoute(map, route, opts = {}) {
   const src = map.getSource('route');
   if (!src) return;
-  src.setData({ type: 'FeatureCollection', features: coords?.length ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } }] : [] });
-  if (coords?.length) {
-    const b = coords.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
-    map.fitBounds(b, { padding: 60, maxZoom: 15.5 });
+  routeMarkers.forEach((m) => m.remove());
+  routeMarkers = [];
+  const segs = route?.segs || [];
+  src.setData({ type: 'FeatureCollection', features: segs.map((s) => ({ type: 'Feature', properties: { kind: s.kind }, geometry: { type: 'LineString', coordinates: s.coords } })) });
+  if (!segs.length) return;
+  const pin = (coord, cls, html) => {
+    const el = document.createElement('div');
+    el.className = `rmark ${cls}`;
+    el.innerHTML = html;
+    // tabliczki wyciągów na prawo od punktu, „Start” na lewo, żeby się nie zasłaniały
+    const anchor = { board: 'left', start: 'right', finish: 'bottom' }[cls];
+    routeMarkers.push(new maplibregl.Marker({ element: el, anchor }).setLngLat(coord).addTo(map));
+  };
+  const first = segs[0].coords[0], lastSeg = segs[segs.length - 1], last = lastSeg.coords[lastSeg.coords.length - 1];
+  (route.boards || []).forEach((b, i) => pin(b.coord, 'board', `<i>${i + 1}</i><span><b>${esc(b.name)}</b><small>${esc(b.desc)}</small></span>`));
+  pin(first, 'start', '<b>Start</b><i></i>');
+  pin(last, 'finish', '<b>🏁 Cel</b>');
+  if (opts.fit !== false) {
+    const all = segs.flatMap((s) => s.coords);
+    const b = all.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(all[0], all[0]));
+    map.fitBounds(b, { padding: { top: 100, bottom: opts.bottom ?? 260, left: 80, right: 70 }, maxZoom: 15.5 });
   }
 }
 
-// Znaczniki osób, zbiórki i mojej pozycji
+
+// Znaczniki osób i mojej pozycji
 export class Markers {
-  constructor(map) { this.map = map; this.people = new Map(); this.meet = null; this.me = null; }
+  constructor(map) { this.map = map; this.people = new Map(); this.me = null; }
   setPeople(list, myId) {
     const keep = new Set();
     for (const m of list) {
@@ -101,6 +168,7 @@ export class Markers {
         this.people.set(m.id, mk);
       }
       mk.getElement().classList.toggle('stale', stale);
+      mk.getElement().style.setProperty("--pc", personColor(m.nick));
       mk.getElement().innerHTML = `<b>${esc(m.nick)}</b><i></i>`;
       mk.setLngLat([m.pos.lon, m.pos.lat]);
     }

@@ -3,6 +3,7 @@
 import { writeFile, mkdir } from 'node:fs/promises';
 
 const URL_ = 'https://www.risoul.com/en-direct.html';
+const SNOW_URL = 'https://www.skipass.com/neige/risoul.html';
 const out = { ok: false, fetched: new Date().toISOString(), source: URL_ };
 
 function toText(html) {
@@ -46,6 +47,21 @@ try {
   out.ok = Boolean(out.pistes || out.lifts);
 } catch (e) {
   out.error = String(e.message || e);
+}
+
+// Pokrywa śnieżna zmierzona w ośrodku (skipass.com): na górze i na dole tras, ostatni opad
+try {
+  const res = await fetch(SNOW_URL, { headers: { 'user-agent': 'Mozilla/5.0 (ski-group-pwa)', 'accept-language': 'fr' } });
+  const text = toText(await res.text()).replace(/&agrave;/g, 'à').replace(/&egrave;/g, 'è');
+  const top = /neige en haut des pistes[^.]{0,60}?(\d{1,3})\s*cm/i.exec(text);
+  const bottom = /(\d{1,3})\s*cm en bas des pistes/i.exec(text);
+  const last = /derni[eè]re chute de neige remonte au (\d{1,2}\/\d{1,2}\/\d{4})\s*\((\d{1,3})\s*cm\)/i.exec(text);
+  if (top || bottom) {
+    out.snow = { top: top ? +top[1] : null, bottom: bottom ? +bottom[1] : null, source: SNOW_URL };
+    if (last) { out.snow.lastFall = last[1]; out.snow.lastFallCm = +last[2]; }
+  }
+} catch (e) {
+  out.snowError = String(e.message || e);
 }
 await mkdir('public/data', { recursive: true });
 await writeFile('public/data/status.json', JSON.stringify(out));

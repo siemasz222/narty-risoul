@@ -102,6 +102,8 @@ export class Router {
   describe(path, from, to) {
     const steps = [];
     const coords = [];
+    const segs = []; // kawałki do rysowania: 'ski' | 'lift' | 'walk', współrzędne w kierunku jazdy
+    const boards = []; // miejsca wsiadania na wyciąg
     const P = (i, fallback) => (i < this.g.nodes.length ? this.g.nodes[i] : fallback);
     let total = 0;
     for (const { e, c } of path) {
@@ -110,6 +112,14 @@ export class Router {
       const ca = P(a, from.coord), cb = P(b, to.coord);
       if (ca) coords.push(ca);
       if (cb) coords.push(cb);
+      if (ca && cb) {
+        const sk = kind === 1 ? 'lift' : kind === 0 ? 'ski' : 'walk';
+        const lastSeg = segs[segs.length - 1];
+        const sameLift = lastSeg && lastSeg.kind === 'lift' && lastSeg.ref === ref;
+        if (lastSeg && lastSeg.kind === sk && (sk !== 'lift' || sameLift)) lastSeg.coords.push(cb);
+        else segs.push({ kind: sk, ref, coords: [ca, cb] });
+        if (sk === 'lift' && !sameLift) { const r = this.g.refs[ref]; boards.push({ coord: ca, name: r.name, desc: liftDesc(r) }); }
+      }
       const last = steps[steps.length - 1];
       const walkLike = kind === 2;
       if (last && last.kind === kind && (last.ref === ref || walkLike)) { last.len += len; last.secs += c; continue; }
@@ -136,7 +146,7 @@ export class Router {
       .filter((s) => !(s.kind === 2 && s.len < 25) && !(s.kind === 0 && s.len < 40))
       .map((s) => {
         const r = s.ref >= 0 ? this.g.refs[s.ref] : null;
-        if (s.kind === 1) return { icon: 'lift', text: `Wjedź: ${r.name}`, sub: `${typePl(r.type)} · ok. ${fmtMin(s.secs)} z kolejką` };
+        if (s.kind === 1) return { icon: 'lift', text: `Wjedź: ${r.name}`, sub: `${liftDesc(r)} · ok. ${fmtMin(s.secs)} z kolejką` };
         if (s.kind === 0) {
           const nm = r.name || r.ref ? `trasą ${r.name || r.ref}` : 'trasą';
           return { icon: 'ski', diff: r.diff, text: `Zjedź ${nm}`, sub: `${DIFF_PL[r.diff] || ''} · ${fmtDist(s.len)} · ok. ${fmtMin(s.secs)}` };
@@ -146,7 +156,8 @@ export class Router {
       });
     const dedup = coords.filter((c, i) => i === 0 || c !== coords[i - 1]);
     const liftNames = steps.filter((s) => s.kind === 1).map((s) => this.g.refs[s.ref].name);
-    return { secs: total, steps: text, coords: dedup, lifts: liftNames.length, liftNames };
+    const liftList = steps.filter((s) => s.kind === 1).map((s) => ({ name: this.g.refs[s.ref].name, desc: liftDesc(this.g.refs[s.ref]) }));
+    return { secs: total, steps: text, coords: dedup, segs, boards, lifts: liftNames.length, liftNames, liftList };
   }
 }
 
@@ -155,3 +166,9 @@ const TYPE_PL = {
   drag_lift: 'orczyk', 't-bar': 'orczyk', 'j-bar': 'orczyk', platter: 'talerzyk', rope_tow: 'wyciąg linowy', magic_carpet: 'taśma',
 };
 export const typePl = (t) => TYPE_PL[t] || 'wyciąg';
+// „kanapa 6-os.”, „gondola 6-os.”, „talerzyk”
+export function liftDesc(l) {
+  if (!l) return '';
+  const base = l.type === 'chair_lift' ? 'kanapa' : typePl(l.type);
+  return l.seats > 1 ? `${base} ${l.seats}-os.` : base;
+}

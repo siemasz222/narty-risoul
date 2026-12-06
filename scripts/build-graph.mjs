@@ -68,8 +68,10 @@ for (const p of pistes) {
 for (const l of lifts) {
   const type = l.t.aerialway;
   const name = l.t.name || l.t.ref || LIFT_NAMES_PL[type] || 'wyciąg';
-  l.refIdx = refs.push({ k: 'l', name, ref: l.t.ref || '', type }) - 1;
-  features.push({ type: 'Feature', properties: { kind: 'lift', name, type, typePl: LIFT_NAMES_PL[type] || type, label: name }, geometry: { type: 'LineString', coordinates: l.coords } });
+  const seats = parseInt(l.t['aerialway:occupancy'], 10) || null;
+  l.refIdx = refs.push({ k: 'l', name, ref: l.t.ref || '', type, seats }) - 1;
+  const label = seats > 1 ? `${name} · ${seats} os.` : name;
+  features.push({ type: 'Feature', properties: { kind: 'lift', name, type, seats, typePl: LIFT_NAMES_PL[type] || type, label }, geometry: { type: 'LineString', coordinates: l.coords } });
 }
 
 // ---------- Graf ----------
@@ -139,7 +141,7 @@ for (const l of lifts) {
   const secs = Number.isFinite(durTag) ? durTag * 60 : len / speed;
   l.secs = Math.round(secs);
   edges.push([a, b, Math.round(len), 1, l.refIdx, l.secs]);
-  liftOut.push({ name: refs[l.refIdx].name, type: l.t.aerialway, typePl: LIFT_NAMES_PL[l.t.aerialway] || l.t.aerialway, bottom: a, top: b, len: Math.round(len), secs: l.secs, ref: l.refIdx });
+  liftOut.push({ name: refs[l.refIdx].name, type: l.t.aerialway, seats: refs[l.refIdx].seats, typePl: LIFT_NAMES_PL[l.t.aerialway] || l.t.aerialway, bottom: a, top: b, len: Math.round(len), secs: l.secs, ref: l.refIdx });
 }
 
 // Połączenia piesze / na nartach między obiektami, które w OSM się nie stykają

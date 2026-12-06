@@ -14,10 +14,3 @@ export const WEBCAMS = [
   { name: 'Sommet de Razis 2571 m', url: 'https://app.webcam-hd.com/risoul/sommet-razis' },
   { name: 'TSD Pré du Bois 2245 m', url: 'https://m.webcam-hd.com/risoul/pre-du-bois' },
 ];
-export const LINKS = [
-  { name: 'Status na żywo (risoul.com)', url: 'https://www.risoul.com/en-direct.html' },
-  { name: 'Interaktywny plan tras z otwarciami', url: 'https://risoul.labellemontagne.com/fr/ouverture-des-pistes/' },
-  { name: 'Zagrożenie lawinowe (Météo-France)', url: 'https://meteofrance.com/meteo-montagne' },
-  { name: 'Raport śniegowy (skipass.com)', url: 'https://www.skipass.com/neige/risoul.html' },
-  { name: 'Prognoza snow-forecast', url: 'https://www.snow-forecast.com/resorts/Risoul/6day/mid' },
-];

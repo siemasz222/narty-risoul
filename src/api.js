@@ -38,20 +38,3 @@ export async function rpc(name, args = {}, withToken = true) {
   }
   return data;
 }
-
-// Kolejka wiadomości wysyłanych bez zasięgu
-const QKEY = 'outbox';
-export function queueMessage(args) {
-  const q = JSON.parse(localStorage.getItem(QKEY) || '[]');
-  q.push(args);
-  localStorage.setItem(QKEY, JSON.stringify(q));
-}
-export async function flushQueue() {
-  const q = JSON.parse(localStorage.getItem(QKEY) || '[]');
-  while (q.length) {
-    try { await rpc('post_message', q[0]); q.shift(); localStorage.setItem(QKEY, JSON.stringify(q)); }
-    catch (e) { if (e.code === 'OFFLINE') break; q.shift(); localStorage.setItem(QKEY, JSON.stringify(q)); }
-  }
-  return q.length;
-}
-export const queued = () => JSON.parse(localStorage.getItem(QKEY) || '[]').length;

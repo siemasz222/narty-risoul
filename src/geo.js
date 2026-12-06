@@ -12,8 +12,8 @@ export const DIFF_PL = {
   expert: 'czarna (ekspert)', freeride: 'freeride', unknown: 'bez oznaczenia',
 };
 export const DIFF_COLOR = {
-  novice: '#2e9e4f', easy: '#2b6fd6', intermediate: '#d7263d', advanced: '#111111',
-  expert: '#111111', freeride: '#f08a24', unknown: '#8a8f98',
+  novice: '#00d25b', easy: '#0a6cff', intermediate: '#ff1f45', advanced: '#000000',
+  expert: '#000000', freeride: '#ff8a00', unknown: '#7d8590',
 };
 
 export function fmtDist(m) {
@@ -79,4 +79,12 @@ export function segDist(p, a, b) {
   t = Math.max(0, Math.min(1, t));
   const x = ax + t * dx, y = ay + t * dy;
   return Math.sqrt(x * x + y * y) * 111320;
+}
+
+// Stały, wesoły kolor dla każdej osoby (z ksywy)
+const PEOPLE_COLORS = ['#ff3d8b', '#7b2ff7', '#1f8bff', '#00b894', '#ff8a00', '#e84393', '#00a8c6', '#6c5ce7', '#d35400', '#16a085'];
+export function personColor(nick = '') {
+  let h = 0;
+  for (const ch of nick.toLowerCase()) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  return PEOPLE_COLORS[h % PEOPLE_COLORS.length];
 }

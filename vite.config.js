@@ -10,16 +10,16 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['icons/*.png'],
       manifest: {
-        name: 'Narty Risoul',
-        short_name: 'Risoul',
-        description: 'Prywatna aplikacja grupy na wyjazd do Risoul',
+        name: 'Ski Dream Team Risoul',
+        short_name: 'Dream Team',
+        description: 'Ski Dream Team: nasza aplikacja na wyjazd do Risoul',
         lang: 'pl',
         start_url: './',
         scope: './',
         display: 'standalone',
         orientation: 'portrait',
-        background_color: '#0b3a5c',
-        theme_color: '#0b3a5c',
+        background_color: '#1f5bff',
+        theme_color: '#3b2bd9',
         icons: [
           { src: 'icons/icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: 'icons/icon-512.png', sizes: '512x512', type: 'image/png' },
@@ -27,7 +27,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,png,svg}'],
+        globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         navigateFallbackDenylist: [/\/data\//],
         runtimeCaching: [

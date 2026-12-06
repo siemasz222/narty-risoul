@@ -4,3 +4,5 @@ public/data/graph.json
 public/data/ski.geojson
 public/data/status.json
 data-raw/en-direct.*
+*.local
+.claude/
