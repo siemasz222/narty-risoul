@@ -34,11 +34,23 @@ const MOUNTAINS = `<svg class="peaks" viewBox="0 0 400 90" preserveAspectRatio="
 // ---------------- start ----------------
 const hashJoin = new URLSearchParams(location.hash.slice(1)).get('join');
 if (hashJoin) { localStorage.setItem('invite', hashJoin); history.replaceState(null, '', location.pathname); }
+// link logowania na kolejnym telefonie: #login=<jednorazowy kod>
+const hashLogin = new URLSearchParams(location.hash.slice(1)).get('login');
+if (hashLogin) history.replaceState(null, '', location.pathname);
 
 boot();
 async function boot() {
   renderShell();
   if (!configured()) return renderGate('config');
+  if (hashLogin) {
+    try {
+      const r = await rpc('device_login', { p_code: hashLogin }, false);
+      setToken(r.token);
+    } catch (e) {
+      if (!token()) { renderGate('join'); $('#j-err').textContent = e.message; return; }
+      toast(e.message, 6000);
+    }
+  }
   if (!token()) return renderGate('join');
   try {
     S.me = await rpc('whoami');
@@ -120,7 +132,11 @@ function renderGate(kind) {
         setToken(r.token);
         localStorage.removeItem('invite');
         location.reload();
-      } catch (e) { $('#j-err').textContent = e.message; }
+      } catch (e) {
+        $('#j-err').innerHTML = e.code === 'KSYWA_ZAJETA'
+          ? `Ksywa <b>${esc(nick)}</b> jest już w ekipie. Jeśli to Ty na nowym telefonie lub w innej przeglądarce, otwórz aplikację tam, gdzie już działa, i w zakładce <b>Ekipa</b> stuknij <b>„Zaloguj się na innym telefonie”</b>. Możesz też poprosić admina o link logowania.`
+          : esc(e.message);
+      }
     };
   }
   if (kind === 'rejected') $('#g-reset').onclick = () => { setToken(null); location.reload(); };
@@ -360,6 +376,10 @@ function renderGroup(soft) {
       </div>
       <div id="members">${membersHtml()}</div>
       ${g.me.is_admin ? adminHtml(openAdmin) : ''}
+      <details class="small"><summary>📱 Zaloguj się na innym telefonie</summary>
+        <div class="card"><p class="muted">Utworzysz jednorazowy link (ważny 24 h). Otwórz go na drugim telefonie lub w innej przeglądarce, a będziesz tam zalogowany jako <b>${esc(g.me.nick)}</b>. Tutaj też zostajesz zalogowany.</p>
+          <button id="dev-link" class="primary">Utwórz link logowania</button></div>
+      </details>
       <details class="small"><summary>Zmień swoją ksywę</summary>
         <div class="card"><label>Ksywa<input id="nick" value="${esc(g.me.nick)}" maxlength="24"></label><button id="nick-save" class="primary">Zapisz</button></div>
       </details>
@@ -368,6 +388,7 @@ function renderGroup(soft) {
 
   v.querySelectorAll('[data-sh]').forEach((b) => (b.onclick = () => setSharing(b.dataset.sh)));
   $('#sh-off') && ($('#sh-off').onclick = () => setSharing(null));
+  $('#dev-link').onclick = async () => { try { loginLinkDialog(await rpc('device_link'), g.me.nick); } catch (e) { toast(e.message); } };
   $('#nick-save').onclick = async () => { try { await rpc('set_nick', { p_nick: $('#nick').value }); toast('Zmieniono ksywę.'); poll(); } catch (e) { toast(e.message); } };
   bindMemberButtons();
   if (g.me.is_admin) bindAdmin();
@@ -451,9 +472,10 @@ function adminHtml(open) {
     <div class="card"><b>Link z zaproszeniem</b><p class="muted break">${esc(link)}</p>
       <div class="row"><button id="inv-share" class="primary">Wyślij link</button><button id="inv-new">Nowy kod</button></div>
       <p class="muted">Nowy kod unieważnia stary link (osoby już w ekipie zostają).</p></div>
+    <p class="muted">„📱 Link” przy osobie tworzy jej link logowania, gdy zmieni telefon albo przeglądarkę i nie może wejść.</p>
     <div class="card"><b>Członkowie</b>
       ${g.members.filter((m) => m.id !== g.me.id).map((m) => `<div class="member"><div class="mi"><b>${esc(m.nick)}</b>${m.is_admin ? ' ⭐ admin' : ''}</div>
-        <div class="mb"><button data-adm="${m.id}" data-v="${m.is_admin ? 0 : 1}">${m.is_admin ? 'Odbierz ⭐' : 'Daj ⭐'}</button><button data-rm="${m.id}">Usuń</button></div></div>`).join('') || '<p class="muted">Brak innych osób.</p>'}
+        <div class="mb"><button data-adm="${m.id}" data-v="${m.is_admin ? 0 : 1}">${m.is_admin ? 'Odbierz ⭐' : 'Daj ⭐'}</button><button data-dl="${m.id}" title="Link logowania na nowym telefonie">📱 Link</button><button data-rm="${m.id}">Usuń</button></div></div>`).join('') || '<p class="muted">Brak innych osób.</p>'}
     </div>
     <div class="card"><b>Po wyjeździe</b>
       <div class="row"><button id="adm-wipe" class="danger">Usuń wszystkie dane ekipy</button></div></div>
@@ -465,6 +487,9 @@ function bindAdmin() {
   document.querySelectorAll('[data-ok]').forEach((b) => (b.onclick = () => act('admin_decide', { p_member: b.dataset.ok, p_approve: true }, 'Wpuszczono do ekipy.')));
   document.querySelectorAll('[data-no]').forEach((b) => (b.onclick = () => act('admin_decide', { p_member: b.dataset.no, p_approve: false }, 'Odrzucono.')));
   document.querySelectorAll('[data-adm]').forEach((b) => (b.onclick = () => act('admin_set_admin', { p_member: b.dataset.adm, p_is_admin: b.dataset.v === '1' }, 'Zmieniono uprawnienia.')));
+  document.querySelectorAll('[data-dl]').forEach((b) => (b.onclick = async () => {
+    try { loginLinkDialog(await rpc('admin_device_link', { p_member: b.dataset.dl }), g.members.find((x) => x.id === b.dataset.dl)?.nick); } catch (e) { toast(e.message); }
+  }));
   document.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => confirmDo('Usunąć tę osobę z ekipy?', () => act('admin_remove', { p_member: b.dataset.rm }, 'Usunięto.'))));
   $('#inv-share').onclick = async () => {
     const link = `${location.origin}${location.pathname}#join=${g.invite}`;
@@ -474,6 +499,21 @@ function bindAdmin() {
   };
   $('#inv-new').onclick = () => confirmDo('Utworzyć nowy kod? Stary link przestanie działać.', () => act('admin_new_invite', {}, 'Nowy kod gotowy.'));
   $('#adm-wipe').onclick = () => confirmDo('Usunąć WSZYSTKIE dane ekipy: osoby i pozycje? Zostaje tylko Twoje konto.', () => act('admin_wipe', {}, 'Dane usunięte.'));
+}
+// okno z jednorazowym linkiem logowania (do wysłania sobie lub znajomemu)
+function loginLinkDialog(code, nick) {
+  const link = `${location.origin}${location.pathname}#login=${code}`;
+  const m = $('#modal');
+  m.hidden = false;
+  m.innerHTML = `<div class="card"><h2>📱 Link logowania</h2>
+    <p>Otwórz go na nowym telefonie, a zalogujesz się jako <b>${esc(nick || '')}</b>. Działa <b>jeden raz</b> przez 24 h, więc nie wysyłaj go nikomu innemu.</p>
+    <p class="muted break">${esc(link)}</p>
+    <div class="row"><button class="primary" id="dl-share">${navigator.share ? 'Wyślij' : 'Kopiuj'}</button><button id="dl-x">Zamknij</button></div></div>`;
+  $('#dl-x').onclick = () => (m.hidden = true);
+  $('#dl-share').onclick = async () => {
+    if (navigator.share) { try { await navigator.share({ title: APP, text: 'Link logowania do Ski Dream Team:', url: link }); } catch {} }
+    else { await navigator.clipboard?.writeText(link); toast('Skopiowano link.'); }
+  };
 }
 function confirmDo(q, fn) {
   const m = $('#modal');
@@ -500,7 +540,7 @@ function renderRoute() {
       <button class="big pick-btn" id="r-pick">🎯 Wskaż cel palcem na mapie</button>
       ${people.length ? `<div class="quick">${people.map((m) => `<button data-to="m:${m.id}"><span class="dot" style="background:${personColor(m.nick)}"></span>Do: ${esc(m.nick)}</button>`).join('')}</div>` : ''}
       <div class="card">
-        <label>Skąd<select id="r-from"><option value="me">📍 Moja pozycja (GPS)</option>
+        <label>Skąd<select id="r-from"><option value="me">📍 Moja pozycja (GPS)</option><option value="hotel">🏨 Hotel MMV Le Silvana</option>
           <optgroup label="Górna stacja wyciągu">${liftOptions('top:', f.from)}</optgroup>
           <optgroup label="Dolna stacja wyciągu">${liftOptions('bot:', f.from)}</optgroup></select></label>
         <label>Dokąd<select id="r-to">

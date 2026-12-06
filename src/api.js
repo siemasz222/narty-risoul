@@ -9,6 +9,7 @@ const ERRORS = {
   BRAK_UPRAWNIEN: 'Tylko admin może to zrobić.',
   NIE_MOZNA_USUNAC_SIEBIE: 'Nie możesz usunąć samego siebie.',
   NIE_MOZNA_ODEBRAC_SOBIE: 'Nie możesz odebrać sobie roli admina.',
+  ZLY_LINK: 'Ten link logowania jest już zużyty albo stracił ważność (24 h). Poproś o nowy.',
 };
 
 export class ApiError extends Error {
