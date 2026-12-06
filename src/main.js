@@ -2,7 +2,7 @@ import '@fontsource-variable/nunito';
 import './style.css';
 import { registerSW } from 'virtual:pwa-register';
 import { rpc, token, setToken, configured } from './api.js';
-import { createMap, addSkiLayers, setRoute, Markers, downloadOffline, esc } from './map.js';
+import { createMap, addSkiLayers, setRoute, setPicking, Markers, downloadOffline, esc } from './map.js';
 import { Router, typePl } from './routing.js';
 import { describePlace, ago, hhmm, fmtMin, dist, DIFF_COLOR, personColor } from './geo.js';
 import { loadWeather, wmo, snowSum, hourIndex } from './weather.js';
@@ -58,12 +58,14 @@ function renderShell() {
     <div id="map"></div>
     <div id="mapbar">
       <button id="btn-locate" class="glass" title="Pokaż moją pozycję">${I.locate}</button>
+      <button id="btn-pick" class="glass" title="Wskaż cel na mapie">🎯</button>
       <button id="btn-offline" class="glass wide" title="Zapisz mapę na telefonie">${localStorage.getItem('offlineAt') ? '✓ Mapa offline' : '⤓ Zapisz mapę'}</button>
     </div>
     <div id="legend" class="glass">
       ${[['novice', 'zielona'], ['easy', 'niebieska'], ['intermediate', 'czerwona'], ['advanced', 'czarna']].map(([d, n]) => `<span><i style="background:${DIFF_COLOR[d]}"></i>${n}</span>`).join('')}
       <span><i class="lift"></i>wyciąg</span>
     </div>
+    <div id="pickbar" class="glass" hidden><span>👆 Dotknij mapy tam, dokąd chcesz dojechać</span><button id="pick-x">Anuluj</button></div>
     <div id="sheet" hidden></div>
     <section id="view" hidden></section>
     <nav id="tabs" class="glass">
@@ -138,7 +140,13 @@ async function startApp() {
   $('#gate').hidden = true;
   document.querySelectorAll('#tabs button').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
   S.map = createMap($('#map'));
-  S.markers = new Markers(S.map);
+  S.markers = new Markers(S.map, (id) => {
+    if (S.picking) stopPick();
+    const nick = S.group?.members.find((x) => x.id === id)?.nick;
+    if (nick) toast(`Trasa do: ${nick}`, 2500);
+    goRoute({ from: 'me', to: 'm:' + id });
+  });
+  S.map.on('click', (e) => { if (S.picking) pickAt([e.lngLat.lng, e.lngLat.lat]); });
   if (import.meta.env.DEV) window.__S = S; // podgląd stanu przy testach lokalnych
   const [graph, ski] = await Promise.all([fetchJson('data/graph.json'), fetchJson('data/ski.geojson')]);
   S.graph = graph; S.ski = ski;
@@ -147,6 +155,8 @@ async function startApp() {
   if (S.map.loaded()) onLoad(); else S.map.once('load', onLoad);
   $('#btn-locate').onclick = () => { startGeo(true); if (S.pos) S.map.flyTo({ center: [S.pos.lon, S.pos.lat], zoom: 15 }); };
   $('#btn-offline').onclick = offlineDialog;
+  $('#btn-pick').onclick = () => (S.picking ? stopPick() : startPick());
+  $('#pick-x').onclick = stopPick;
 
   if (localStorage.getItem('geo') === '1') startGeo(false);
   showTab('map');
@@ -216,6 +226,7 @@ async function maybeSend(force) {
 
 // ---------------- zakładki ----------------
 function showTab(t) {
+  if (t !== 'map' && S.picking) stopPick();
   S.tab = t;
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
   const v = $('#view');
@@ -486,6 +497,7 @@ function renderRoute() {
   v.innerHTML = `${hero('Dokąd jedziemy?', 'Trasa z czasem dojazdu i przesiadkami')}
     <div class="content">
       <button class="primary big hotel-btn" id="r-hotel">🏨 Wracam do hotelu</button>
+      <button class="big pick-btn" id="r-pick">🎯 Wskaż cel palcem na mapie</button>
       ${people.length ? `<div class="quick">${people.map((m) => `<button data-to="m:${m.id}"><span class="dot" style="background:${personColor(m.nick)}"></span>Do: ${esc(m.nick)}</button>`).join('')}</div>` : ''}
       <div class="card">
         <label>Skąd<select id="r-from"><option value="me">📍 Moja pozycja (GPS)</option>
@@ -493,6 +505,8 @@ function renderRoute() {
           <optgroup label="Dolna stacja wyciągu">${liftOptions('bot:', f.from)}</optgroup></select></label>
         <label>Dokąd<select id="r-to">
           <option value="hotel">🏨 Hotel MMV Le Silvana</option>
+          <option value="__pick">🎯 Pokaż na mapie…</option>
+          ${S.pick ? '<option value="pick">📍 Miejsce wskazane na mapie</option>' : ''}
           ${people.length ? `<optgroup label="Do znajomego">${people.map((m) => `<option value="m:${m.id}">👤 ${esc(m.nick)}</option>`).join('')}</optgroup>` : ''}
           <optgroup label="Dolna stacja wyciągu">${liftOptions('bot:', f.to)}</optgroup>
         </select></label>
@@ -509,7 +523,9 @@ function renderRoute() {
     </div>`;
   $('#r-from').value = f.from; $('#r-to').value = f.to; $('#r-level').value = f.level; $('#r-avoid').value = f.avoid;
   const readForm = () => Object.assign(f, { from: $('#r-from').value, to: $('#r-to').value, level: $('#r-level').value, avoid: $('#r-avoid').value, noDrag: $('#r-drag').checked });
-  $('#r-go').onclick = () => { readForm(); computeRoute(); };
+  $('#r-go').onclick = () => { readForm(); if (f.to === '__pick') { f.to = 'hotel'; startPick(); } else computeRoute(); };
+  $('#r-pick').onclick = () => { readForm(); if (f.to === '__pick') f.to = 'hotel'; startPick(); };
+  $('#r-to').onchange = () => { if ($('#r-to').value === '__pick') { readForm(); f.to = 'hotel'; startPick(); } };
   $('#r-hotel').onclick = () => { readForm(); Object.assign(f, { from: 'me', to: 'hotel' }); computeRoute(); };
   v.querySelectorAll('[data-to]').forEach((b) => (b.onclick = () => { readForm(); Object.assign(f, { from: 'me', to: b.dataset.to }); computeRoute(); }));
 }
@@ -518,7 +534,13 @@ function endpoint(v) {
   const g = S.graph;
   if (v === 'me') { if (!S.pos) return { error: 'Czekam na Twoją pozycję GPS. Spróbuj za chwilę albo wybierz wyciąg jako start.' }; return { coord: [S.pos.lon, S.pos.lat] }; }
   if (v === 'hotel') return { node: g.hotel };
-  if (v.startsWith('m:')) { const m = S.group?.members.find((x) => x.id === v.slice(2)); return m?.pos ? { coord: [m.pos.lon, m.pos.lat] } : { error: 'Ta osoba nie udostępnia lokalizacji.' }; }
+  if (v.startsWith('m:')) {
+    const m = S.group?.members.find((x) => x.id === v.slice(2));
+    if (!m?.pos) return { error: 'Ta osoba nie udostępnia lokalizacji.' };
+    const [node, d] = S.router.nearestNode([m.pos.lon, m.pos.lat]); // osoba poza trasą: najbliższy punkt na trasie
+    return { node, snap: d };
+  }
+  if (v === 'pick') return S.pick ? { node: S.pick.node, snap: S.pick.d } : { error: 'Wskaż cel na mapie.' };
   if (v.startsWith('top:')) return { node: g.lifts[+v.slice(4)].top };
   if (v.startsWith('bot:')) return { node: g.lifts[+v.slice(4)].bottom };
   return { error: 'Wybierz start i cel.' };
@@ -527,6 +549,7 @@ function endpoint(v) {
 function destName(v) {
   if (v === 'hotel') return 'Hotel';
   if (v.startsWith('m:')) return S.group?.members.find((x) => x.id === v.slice(2))?.nick || 'znajomy';
+  if (v === 'pick') return 'wskazane miejsce';
   if (v.startsWith('bot:')) return S.graph.lifts[+v.slice(4)].name;
   return 'cel';
 }
@@ -545,6 +568,7 @@ function computeRoute() {
     return;
   }
   res.dest = destName(f.to);
+  if (b.snap > 30) toast(`Cel poza trasą – prowadzę do najbliższego punktu na trasie (${Math.round(b.snap)} m od celu).`, 4500);
   S.route = res; S.stepsOpen = false;
   showTab('map');
   // trasa ma się zmieścić nad panelem z czasem i pasek zakładek
@@ -580,6 +604,29 @@ function renderSheet() {
     </div>`;
   $('#r-close').onclick = clearRoute;
   $('#r-steps').onclick = () => { S.stepsOpen = !S.stepsOpen; renderSheet(); };
+}
+
+// ---------------- cel wskazany palcem ----------------
+function startPick() {
+  if (!S.router) return;
+  S.picking = true;
+  showTab('map');
+  setPicking(S.map, true);
+  $('#pickbar').hidden = false;
+  document.body.classList.add('picking');
+}
+function stopPick() {
+  S.picking = false;
+  setPicking(S.map, false);
+  $('#pickbar').hidden = true;
+  document.body.classList.remove('picking');
+}
+function pickAt(coord) {
+  const [node, d] = S.router.nearestNode(coord);
+  if (node < 0) return;
+  S.pick = { node, d };
+  stopPick();
+  goRoute({ to: 'pick' });
 }
 
 // ---------------- offline ----------------

@@ -13,6 +13,8 @@ export class Router {
     const n = graph.nodes.length;
     this.adj = Array.from({ length: n }, () => []);
     graph.edges.forEach((e, i) => this.adj[e[0]].push(i));
+    this.inDeg = new Uint16Array(n);
+    graph.edges.forEach((e) => this.inDeg[e[1]]++);
   }
 
   nearestNodes(coord, radius = 300, max = 6) {
@@ -23,6 +25,17 @@ export class Router {
     });
     out.sort((a, b) => a[1] - b[1]);
     return out.slice(0, max);
+  }
+
+  // najbliższy punkt na trasie lub wyciągu (bez limitu odległości): [indeks węzła, metry]
+  nearestNode(coord) {
+    let best = -1, bd = Infinity;
+    this.g.nodes.forEach((c, i) => {
+      if (!this.adj[i].length && !this.inDeg?.[i]) return;
+      const d = dist(coord, c);
+      if (d < bd) { bd = d; best = i; }
+    });
+    return [best, bd];
   }
 
   edgeCost(e, o) {
@@ -58,15 +71,15 @@ export class Router {
     let start = S;
     if (from.node !== undefined) start = from.node;
     else {
-      const near = this.nearestNodes(from.coord, 400);
-      if (!near.length) return { error: 'Jesteś za daleko od tras i wyciągów (ponad 400 m).' };
+      let near = this.nearestNodes(from.coord, 400);
+      if (!near.length) near = [this.nearestNode(from.coord)];
       for (const [i, d] of near) add(S, i, 10 + d / 1.2, d);
     }
     let goal = T;
     if (to.node !== undefined) goal = to.node;
     else {
-      const near = this.nearestNodes(to.coord, 400);
-      if (!near.length) return { error: 'Cel jest za daleko od tras i wyciągów.' };
+      let near = this.nearestNodes(to.coord, 400);
+      if (!near.length) near = [this.nearestNode(to.coord)];
       for (const [i, d] of near) add(i, T, 10 + d / 1.2, d);
     }
 

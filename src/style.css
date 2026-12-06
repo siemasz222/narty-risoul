@@ -229,3 +229,14 @@ body.has-route #btn-offline { display: none; }
 .chain { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
 .chain > * { flex: none; }
 @media (max-width: 380px) { .slogan { font-size: 23px; } .depths b { font-size: 44px; } }
+
+/* wskazywanie celu palcem i stuknięcie znajomego */
+#btn-pick { font-size: 22px; }
+body.picking #btn-pick { background: var(--violet); box-shadow: 0 0 0 4px rgba(106, 47, 240, .3); }
+#pickbar { position: fixed; left: 72px; right: 12px; top: calc(12px + var(--safe-t)); z-index: 7; display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 16px; border-radius: 20px; font-weight: 900; font-size: 15px; color: var(--ink); animation: pickpulse 1.6s ease-in-out infinite; }
+#pickbar span { flex: 1; }
+#pickbar button { padding: 10px 14px; border-radius: 14px; font-size: 14px; }
+@keyframes pickpulse { 50% { box-shadow: 0 0 0 6px rgba(255, 61, 139, .35); } }
+body.picking #sheet, body.picking #legend, body.picking #btn-offline { display: none !important; }
+button.pick-btn { background: #fff; color: var(--violet); border: 2px dashed rgba(106, 47, 240, .45); }
+.marker.person { pointer-events: auto; cursor: pointer; }

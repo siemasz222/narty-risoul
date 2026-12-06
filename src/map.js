@@ -119,6 +119,7 @@ export function addSkiLayers(map, ski) {
   new maplibregl.Marker({ element: hotelEl, anchor: 'bottom' }).setLngLat([HOTEL.lon, HOTEL.lat]).addTo(map);
 
   map.on('click', (e) => {
+    if (picking || Date.now() - pickOffAt < 400) return; // w trybie wskazywania celu stuknięcie wybiera cel, nie opis trasy
     const f = map.queryRenderedFeatures(e.point, { layers: ['pistes', 'lifts'] })[0];
     if (!f) return;
     const p = f.properties;
@@ -127,6 +128,14 @@ export function addSkiLayers(map, ski) {
       : `<b>${esc(p.name || p.ref || 'Trasa')}</b><br>${esc(diffPl(p.diff))}`;
     new maplibregl.Popup({ closeButton: false }).setLngLat(e.lngLat).setHTML(html).addTo(map);
   });
+}
+
+// Tryb „wskaż cel na mapie”
+let picking = false, pickOffAt = 0;
+export function setPicking(map, on) {
+  picking = on;
+  if (!on) pickOffAt = Date.now(); // to samo stuknięcie nie otwiera już opisu trasy
+  map.getCanvas().style.cursor = on ? 'crosshair' : '';
 }
 
 const DPL = { novice: 'zielona', easy: 'niebieska', intermediate: 'czerwona', advanced: 'czarna', expert: 'czarna', freeride: 'freeride' };
@@ -165,7 +174,8 @@ export function setRoute(map, route, opts = {}) {
 
 // Znaczniki osób i mojej pozycji
 export class Markers {
-  constructor(map) { this.map = map; this.people = new Map(); this.me = null; }
+  // onPerson(id): stuknięcie znajomego na mapie (wyznacza do niego trasę)
+  constructor(map, onPerson) { this.map = map; this.onPerson = onPerson; this.people = new Map(); this.me = null; }
   setPeople(list, myId) {
     const keep = new Set();
     for (const m of list) {
@@ -176,9 +186,12 @@ export class Markers {
       if (!mk) {
         const el = document.createElement('div');
         el.className = 'marker person';
-        mk = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([m.pos.lon, m.pos.lat]).addTo(this.map);
+        el.title = 'Wyznacz trasę';
+        el.addEventListener('click', (ev) => { ev.stopPropagation(); this.onPerson?.(el.dataset.id); });
+        mk =new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([m.pos.lon, m.pos.lat]).addTo(this.map);
         this.people.set(m.id, mk);
       }
+      mk.getElement().dataset.id = m.id;
       mk.getElement().classList.toggle('stale', stale);
       mk.getElement().style.setProperty("--pc", personColor(m.nick));
       mk.getElement().innerHTML = `<b>${esc(m.nick)}</b><i></i>`;
