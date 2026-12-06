@@ -115,8 +115,24 @@ export class Router {
       if (last && last.kind === kind && (last.ref === ref || walkLike)) { last.len += len; last.secs += c; continue; }
       steps.push({ kind, ref, len, secs: c });
     }
-    const text = steps
-      .filter((s) => !(s.kind === 2 && s.len < 25))
+    // Scal kolejne odcinki tej samej trasy (OSM dzieli trasy na wiele kawałków)
+    // i doklej krótkie, nienazwane kawałki do sąsiedniego zjazdu.
+    const R = (s) => (s.ref >= 0 ? this.g.refs[s.ref] : null);
+    const merged = [];
+    for (const st of steps) {
+      const last = merged[merged.length - 1];
+      if (last && st.kind === 0 && last.kind === 0) {
+        const a = R(last), b = R(st);
+        const same = (a.name || a.ref) === (b.name || b.ref) && a.diff === b.diff;
+        const tinyB = st.len < 150 && !(b.name || b.ref);
+        const tinyA = last.len < 60;
+        if (same || tinyB) { last.len += st.len; last.secs += st.secs; continue; }
+        if (tinyA) { last.len += st.len; last.secs += st.secs; last.ref = st.ref; continue; }
+      }
+      merged.push({ ...st });
+    }
+    const text = merged
+      .filter((s) => !(s.kind === 2 && s.len < 25) && !(s.kind === 0 && s.len < 40))
       .map((s) => {
         const r = s.ref >= 0 ? this.g.refs[s.ref] : null;
         if (s.kind === 1) return { icon: 'lift', text: `Wjedź: ${r.name}`, sub: `${typePl(r.type)} · ok. ${fmtMin(s.secs)} z kolejką` };
@@ -125,7 +141,7 @@ export class Router {
           return { icon: 'ski', diff: r.diff, text: `Zjedź ${nm}`, sub: `${DIFF_PL[r.diff] || ''} · ${fmtDist(s.len)} · ok. ${fmtMin(s.secs)}` };
         }
         if (s.kind === 3) return { icon: 'up', text: `Podejdź pod górę${r?.name ? ` (${r.name})` : ''}`, sub: `${fmtDist(s.len)} · ok. ${fmtMin(s.secs)}`, warn: true };
-        return { icon: 'walk', text: 'Przejdź / podjedź', sub: `${fmtDist(s.len)}` };
+        return { icon: 'walk', text: 'Przejdź / podjedź', sub: `${fmtDist(s.len)} · ok. ${fmtMin(s.secs)}` };
       });
     const dedup = coords.filter((c, i) => i === 0 || c !== coords[i - 1]);
     return { secs: total, steps: text, coords: dedup, lifts: steps.filter((s) => s.kind === 1).length };
