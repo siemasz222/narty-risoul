@@ -60,7 +60,7 @@ revoke all on public.settings, public.members, public.positions, public.meetpoin
 
 -- ---------- funkcje pomocnicze ----------
 create or replace function public._hash(p text) returns text
-language sql immutable as $$ select encode(sha256(convert_to(p, 'UTF8')), 'hex') $$;
+language sql immutable set search_path = public as $$ select encode(sha256(convert_to(p, 'UTF8')), 'hex') $$;
 
 create or replace function public._member(p_token text, p_need_approved boolean default true)
 returns public.members language plpgsql security definer set search_path = public as $$
