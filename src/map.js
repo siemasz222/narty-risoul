@@ -91,14 +91,15 @@ export function addSkiLayers(map, ski) {
   map.addLayer({
     id: 'piste-labels', type: 'symbol', source: 'ski', filter: ['all', ['==', ['get', 'kind'], 'piste'], ['!=', ['get', 'label'], '']],
     minzoom: 13.5,
-    layout: { 'symbol-placement': 'line', 'text-field': ['get', 'label'], 'text-size': 13, 'text-font': ['Noto Sans Bold'] },
-    paint: { 'text-color': '#000000', 'text-halo-color': '#ffffff', 'text-halo-width': 2 },
+    layout: { 'symbol-placement': 'line', 'text-field': ['get', 'label'], 'text-size': ['interpolate', ['linear'], ['zoom'], 13.5, 14, 16, 16], 'text-font': ['Noto Sans Bold'] },
+    paint: { 'text-color': '#000000', 'text-halo-color': '#ffffff', 'text-halo-width': 2.2 },
   });
   map.addLayer({
     id: 'lift-labels', type: 'symbol', source: 'ski', filter: ['==', ['get', 'kind'], 'lift'],
     minzoom: 12.5,
-    layout: { 'symbol-placement': 'line', 'text-field': ['get', 'label'], 'text-size': 13, 'text-font': ['Noto Sans Bold'] },
-    paint: { 'text-color': '#000000', 'text-halo-color': '#ffffff', 'text-halo-width': 2.2 },
+    // nazwy wyciągów większe niż tras: to po nich się orientujemy na stoku
+    layout: { 'symbol-placement': 'line', 'text-field': ['get', 'label'], 'text-size': ['interpolate', ['linear'], ['zoom'], 12.5, 15, 15, 17, 17, 19], 'text-font': ['Noto Sans Bold'] },
+    paint: { 'text-color': '#000000', 'text-halo-color': '#ffffff', 'text-halo-width': 2.6 },
   });
 
   // trasa przejazdu: różowa poświata pod spodem, biała obwódka, a środek w kolorze stoku,
@@ -246,6 +247,6 @@ export async function downloadOffline(map, onProgress) {
     }
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
-  localStorage.setItem('offlineAt', new Date().toISOString());
+  if (!failed) localStorage.setItem('offlineAt', new Date().toISOString()); // przy błędach przycisk zostaje
   return { total: urls.size, failed };
 }

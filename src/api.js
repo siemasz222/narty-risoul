@@ -9,6 +9,8 @@ const ERRORS = {
   BRAK_UPRAWNIEN: 'Tylko admin może to zrobić.',
   NIE_MOZNA_USUNAC_SIEBIE: 'Nie możesz usunąć samego siebie.',
   NIE_MOZNA_ODEBRAC_SOBIE: 'Nie możesz odebrać sobie roli admina.',
+  ZAPROSZENIE_UZYTE: 'To zaproszenie zostało już wykorzystane. Poproś admina o nowe.',
+  ZAPROSZENIE_STARE: 'To zaproszenie straciło ważność (7 dni). Poproś admina o nowe.',
   ZLY_LINK: 'Ten link logowania jest już zużyty albo stracił ważność (24 h). Poproś o nowy.',
 };
 
