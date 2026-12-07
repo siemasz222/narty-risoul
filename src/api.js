@@ -17,8 +17,37 @@ export class ApiError extends Error {
 }
 
 export const configured = () => Boolean(SUPABASE_URL && SUPABASE_KEY);
-export const token = () => localStorage.getItem('token');
-export const setToken = (t) => (t ? localStorage.setItem('token', t) : localStorage.removeItem('token'));
+// Token trzymamy w localStorage i dodatkowo w ciasteczku: iPhone (iOS 17.2+) przy dodawaniu ikony
+// na ekran kopiuje ciasteczka z Safari do aplikacji, ale localStorage nie, więc z ciasteczka
+// ikona od razu wie, kto jest zalogowany.
+const COOKIE = 'sdt_token';
+const cookiePath = () => location.pathname.replace(/[^/]*$/, '') || '/';
+function readCookie() {
+  const m = document.cookie.match(new RegExp('(?:^|; )' + COOKIE + '=([A-Za-z0-9]+)'));
+  return m ? m[1] : null;
+}
+function writeCookie(t) {
+  const secure = location.protocol === 'https:' ? '; Secure' : '';
+  document.cookie = t
+    ? `${COOKIE}=${t}; Max-Age=${400 * 86400}; Path=${cookiePath()}; SameSite=Lax${secure}`
+    : `${COOKIE}=; Max-Age=0; Path=${cookiePath()}; SameSite=Lax${secure}`;
+}
+export function token() {
+  const t = localStorage.getItem('token');
+  if (t) return t;
+  const c = readCookie();
+  if (c) localStorage.setItem('token', c);
+  return c;
+}
+export function setToken(t) {
+  if (t) localStorage.setItem('token', t); else localStorage.removeItem('token');
+  try { writeCookie(t); } catch { /* bez ciasteczek też działa */ }
+}
+// odśwież ciasteczko (np. konta założone przed tą zmianą miały token tylko w localStorage)
+export function syncTokenCookie() {
+  const t = localStorage.getItem('token');
+  if (t && readCookie() !== t) try { writeCookie(t); } catch {}
+}
 
 export async function rpc(name, args = {}, withToken = true) {
   if (!configured()) throw new ApiError('CONFIG', 'Aplikacja nie jest jeszcze połączona z bazą.');

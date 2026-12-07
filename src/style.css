@@ -238,3 +238,6 @@ button.pick-btn { background: #fff; color: var(--violet); border: 2px dashed rgb
 
 .howto { margin: 6px 0 10px; padding-left: 22px; line-height: 1.5; }
 .howto li { margin: 6px 0; }
+/* ikona na ekranie: blok „mam już konto” na górze */
+#j-has.has-first { text-align: left; margin: 4px 0 14px; padding: 12px; border-radius: 14px; background: #eef3ff; }
+.muted.or { margin-top: 4px; }
