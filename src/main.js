@@ -76,9 +76,9 @@ function renderShell() {
     <div id="map"></div>
     <div id="mapbar">
       <button id="btn-locate" class="glass" title="Pokaż moją pozycję">${I.locate}</button>
-      <button id="btn-pick" class="glass" title="Wskaż cel na mapie">🎯</button>
+      <button id="btn-pick" class="glass wide" title="Wskaż cel na mapie">🎯 Dokąd?</button>
       ${isStandalone() ? '' : '<button id="btn-install" class="glass wide" title="Dodaj ikonę aplikacji na ekran telefonu">📲 Dodaj ikonę</button>'}
-      <button id="btn-offline" class="glass wide" title="Zapisz mapę na telefonie">${localStorage.getItem('offlineAt') ? '✓ Mapa offline' : '⤓ Zapisz mapę'}</button>
+      ${localStorage.getItem('offlineAt') ? '' : '<button id="btn-offline" class="glass wide" title="Zapisz mapę na telefonie">⤓ Zapisz mapę</button>'}
     </div>
     <div id="pickbar" class="glass" hidden><span>👆 Dotknij mapy tam, dokąd chcesz dojechać</span><button id="pick-x">Anuluj</button></div>
     <div id="sheet" hidden></div>
@@ -246,7 +246,7 @@ async function startApp() {
   const onLoad = () => { if (ski) addSkiLayers(S.map, ski); if (S.route) setRoute(S.map, S.route, { fit: false }); };
   if (S.map.loaded()) onLoad(); else S.map.once('load', onLoad);
   $('#btn-locate').onclick = () => { startGeo(true); if (S.pos) S.map.flyTo({ center: [S.pos.lon, S.pos.lat], zoom: 15 }); };
-  $('#btn-offline').onclick = offlineDialog;
+  if ($('#btn-offline')) $('#btn-offline').onclick = offlineDialog;
   if ($('#btn-install')) $('#btn-install').onclick = installApp;
   $('#btn-pick').onclick = () => (S.picking ? stopPick() : startPick());
   $('#pick-x').onclick = stopPick;
@@ -454,10 +454,11 @@ function renderGroup(soft) {
       ${g.offline ? `<p class="warn">Brak zasięgu – dane z ${ago(g.now)}.</p>` : ''}
       ${g.me.is_admin && g.pending?.length ? pendingHtml() : ''}
       <div class="card share ${until ? 'on' : ''}">
-        <div class="share-top"><span class="share-ic">${until ? '📡' : '🙈'}</span><div><b>${until ? 'Ekipa widzi, gdzie jesteś' : 'Jesteś niewidoczny'}</b>
-          <small>${until ? (until.getFullYear() > 2100 ? 'Do odwołania' : 'Do ' + hhmm(until.toISOString())) + ' · pozycja idzie, gdy aplikacja jest otwarta' : 'Włącz, żeby znajomi Cię znaleźli'}</small></div></div>
-        <div class="row">${until ? '<button id="sh-off">Ukryj mnie</button>' : `
-          <button data-sh="1">1 h</button><button data-sh="eod" class="primary">Do końca dnia</button><button data-sh="inf">Zawsze</button>`}</div>
+        <div class="share-top"><span class="share-ic">${until ? '📡' : '🙈'}</span>
+          <div class="share-txt"><b>Udostępniaj moją lokalizację</b>
+            <small>${until ? 'Ekipa widzi, gdzie jesteś, gdy masz otwartą aplikację.' : 'Ekipa nie widzi, gdzie jesteś.'}</small></div>
+          <button id="sh-toggle" class="switch ${until ? 'on' : ''}" role="switch" aria-checked="${until ? 'true' : 'false'}" aria-label="Udostępniaj moją lokalizację"><span>${until ? 'TAK' : 'NIE'}</span><i></i></button>
+        </div>
       </div>
       <div id="members">${membersHtml()}</div>
       ${g.me.is_admin ? adminHtml(openAdmin) : ''}
@@ -476,8 +477,7 @@ function renderGroup(soft) {
     v.scrollTop = scroll;
   }
 
-  v.querySelectorAll('[data-sh]').forEach((b) => (b.onclick = () => setSharing(b.dataset.sh)));
-  $('#sh-off') && ($('#sh-off').onclick = () => setSharing(null));
+  $('#sh-toggle').onclick = () => setSharing(until ? null : 'on');
   $('#dev-link').onclick = async () => { try { loginLinkDialog(await rpc('device_link'), g.me.nick); } catch (e) { toast(e.message); } };
   $('#nick-save').onclick = async () => { try { await rpc('set_nick', { p_nick: $('#nick').value }); toast('Zmieniono ksywę.'); poll(); } catch (e) { toast(e.message); } };
   bindMemberButtons();
@@ -503,8 +503,8 @@ function membersHtml() {
     }
     return `<div class="member ${me ? 'me' : ''} ${pos && !fresh && !me ? 'stale' : ''} ${!pos && !me ? 'hidden-loc' : ''}">
       <div class="av" style="--pc:${personColor(m.nick)}">${esc(m.nick.slice(0, 2).toUpperCase())}${pos ? `<i class="${fresh || me ? 'live' : 'old'}"></i>` : ''}</div>
-      <div class="mi"><b>${esc(m.nick)}${me ? ' <small>(Ty)</small>' : ''}${m.is_admin ? ' ⭐' : ''}</b><div class="where">${where}</div></div>
-      ${pos && !me ? `<div class="mb">${eta}<button data-show="${m.id}" title="Pokaż na mapie">${I.map}</button><button data-route="${m.id}" class="primary" title="Trasa do tej osoby">${I.route}</button></div>` : ''}
+      <div class="mi"><b>${esc(m.nick)}${me ? ' <small>(Ty)</small>' : ''}${m.is_admin ? ' ⭐' : ''}</b><div class="where">${where}</div>${eta}</div>
+      ${pos && !me ? `<div class="mb"><button data-show="${m.id}" title="Pokaż na mapie">${I.map}</button><button data-route="${m.id}" class="primary" title="Trasa do tej osoby">${I.route}</button></div>` : ''}
     </div>`;
   }).join('');
 }
@@ -527,16 +527,14 @@ function seenAt(iso) {
 }
 
 async function setSharing(mode) {
-  let until = null;
-  if (mode === '1') until = new Date(Date.now() + 3600e3);
-  if (mode === 'eod') { until = new Date(); until.setHours(23, 59, 0, 0); }
-  if (mode === 'inf') until = new Date('2999-01-01');
+  // jeden przełącznik: włączone = do odwołania (pozycja i tak idzie tylko przy otwartej aplikacji)
+  const until = mode ? new Date('2999-01-01') : null;
   try {
     await rpc('set_sharing', { p_until: until?.toISOString() ?? null });
     if (until) { startGeo(true); }
     await poll();
     if (until) maybeSend(true);
-    toast(until ? 'Ekipa widzi teraz, gdzie jesteś.' : 'Jesteś niewidoczny.');
+    toast(until ? 'Ekipa widzi teraz, gdzie jesteś.' : 'Ekipa już nie widzi, gdzie jesteś.');
   } catch (e) { toast(e.message); }
 }
 
@@ -557,11 +555,11 @@ function pendingHtml() {
 }
 function adminHtml(open) {
   const g = S.group;
-  const link = `${location.origin}${location.pathname}#join=${g.invite}`;
   return `<details class="admin" id="adm" ${open ? 'open' : ''}><summary>⚙️ Panel admina</summary>
-    <div class="card"><b>Link z zaproszeniem</b><p class="muted break">${esc(link)}</p>
-      <div class="row"><button id="inv-share" class="primary">Wyślij link</button><button id="inv-new">Nowy kod</button></div>
-      <p class="muted">Nowy kod unieważnia stary link (osoby już w ekipie zostają).</p></div>
+    <div class="card"><b>Zaproś kogoś do ekipy</b>
+      <p class="muted">Każde stuknięcie tworzy <b>nowy link dla jednej osoby</b> (ważny 7 dni). Dla kolejnej osoby stuknij jeszcze raz.</p>
+      <button id="inv-create" class="primary big">➕ Zaproś osobę</button>
+      <p class="muted small-gap">Wysłałeś kiedyś wspólny link (ten sam dla wszystkich)? <button id="inv-new" class="link">Unieważnij go</button></p></div>
     <p class="muted">„📱 Link” przy osobie tworzy jej link logowania, gdy zmieni telefon albo przeglądarkę i nie może wejść.</p>
     <div class="card"><b>Członkowie</b>
       ${g.members.filter((m) => m.id !== g.me.id).map((m) => `<div class="member"><div class="mi"><b>${esc(m.nick)}</b>${m.is_admin ? ' ⭐ admin' : ''}</div>
@@ -581,15 +579,31 @@ function bindAdmin() {
     try { loginLinkDialog(await rpc('admin_device_link', { p_member: b.dataset.dl }), g.members.find((x) => x.id === b.dataset.dl)?.nick); } catch (e) { toast(e.message); }
   }));
   document.querySelectorAll('[data-rm]').forEach((b) => (b.onclick = () => confirmDo('Usunąć tę osobę z ekipy?', () => act('admin_remove', { p_member: b.dataset.rm }, 'Usunięto.'))));
-  $('#inv-share').onclick = async () => {
-    const link = `${location.origin}${location.pathname}#join=${g.invite}`;
-    const text = 'Dołącz do Ski Dream Team – naszej aplikacji na Risoul:';
-    if (navigator.share) { try { await navigator.share({ title: APP, text, url: link }); } catch {} }
-    else { await navigator.clipboard?.writeText(link); toast('Skopiowano link.'); }
+  $('#inv-create').onclick = async () => {
+    try { inviteDialog(await rpc('admin_create_invite')); } catch (e) { toast(e.message); }
   };
-  $('#inv-new').onclick = () => confirmDo('Utworzyć nowy kod? Stary link przestanie działać.', () => act('admin_new_invite', {}, 'Nowy kod gotowy.'));
+  $('#inv-new').onclick = () => confirmDo('Unieważnić wspólny link wysłany wcześniej? Osoby już w ekipie zostają, a nowe zaprosisz przyciskiem „Zaproś osobę”.', () => act('admin_new_invite', {}, 'Stary wspólny link już nie działa.'));
   $('#adm-wipe').onclick = () => confirmDo('Usunąć WSZYSTKIE dane ekipy: osoby i pozycje? Zostaje tylko Twoje konto.', () => act('admin_wipe', {}, 'Dane usunięte.'));
 }
+// okno z nowym zaproszeniem dla jednej osoby
+function inviteDialog(code) {
+  const link = `${location.origin}${location.pathname}#join=${code}`;
+  const m = $('#modal');
+  m.hidden = false;
+  m.innerHTML = `<div class="card"><h2>➕ Nowe zaproszenie</h2>
+    <p>Wyślij ten link <b>jednej osobie</b>. Działa raz, przez 7 dni. Dla kolejnej osoby utwórz nowy.</p>
+    <p class="muted break">${esc(link)}</p>
+    <div class="row">${navigator.share ? '<button class="primary" id="iv-share">Wyślij</button>' : ''}<button ${navigator.share ? '' : 'class="primary"'} id="iv-copy">Kopiuj</button><button id="iv-x">Zamknij</button></div></div>`;
+  $('#iv-x').onclick = () => (m.hidden = true);
+  $('#iv-copy').onclick = async () => {
+    try { await navigator.clipboard.writeText(link); toast('Skopiowano zaproszenie.'); }
+    catch { toast('Nie udało się skopiować. Przytrzymaj link powyżej i wybierz Kopiuj.', 5000); }
+  };
+  if ($('#iv-share')) $('#iv-share').onclick = async () => {
+    try { await navigator.share({ title: APP, text: 'Dołącz do Ski Dream Team – naszej aplikacji na Risoul:', url: link }); m.hidden = true; } catch {}
+  };
+}
+
 // okno z jednorazowym linkiem logowania (do wysłania sobie lub znajomemu)
 function loginLinkDialog(code, nick) {
   const link = `${location.origin}${location.pathname}#login=${code}`;
@@ -777,7 +791,7 @@ function offlineDialog() {
     try {
       const r = await downloadOffline(S.map, (d, t) => ($('#off-prog').textContent = `Pobrano ${d} z ${t}…`));
       $('#off-prog').textContent = r.failed ? `Gotowe, ale ${r.failed} elementów się nie pobrało. Spróbuj ponownie.` : 'Gotowe. Mapa działa teraz bez internetu.';
-      if (!r.failed) $('#btn-offline').textContent = '✓ Mapa offline';
+      if (!r.failed) $('#btn-offline')?.remove(); // zapisane: przycisk już niepotrzebny
     } catch { $('#off-prog').textContent = 'Nie udało się. Sprawdź połączenie.'; }
     $('#off-go').disabled = false;
   };
