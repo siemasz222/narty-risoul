@@ -91,14 +91,17 @@ export function addSkiLayers(map, ski) {
   map.addLayer({
     id: 'piste-labels', type: 'symbol', source: 'ski', filter: ['all', ['==', ['get', 'kind'], 'piste'], ['!=', ['get', 'label'], '']],
     minzoom: 13.5,
-    layout: { 'symbol-placement': 'line', 'text-field': ['get', 'label'], 'text-size': ['interpolate', ['linear'], ['zoom'], 13.5, 14, 16, 16], 'text-font': ['Noto Sans Bold'] },
+    // napis obok linii trasy, nie na niej (inaczej kolor trasy przebija przez litery)
+    layout: { 'symbol-placement': 'line', 'text-field': ['get', 'label'], 'text-size': ['interpolate', ['linear'], ['zoom'], 13.5, 14, 16, 16], 'text-font': ['Noto Sans Bold'],
+      'text-offset': [0, -1.05], 'text-max-angle': 35, 'symbol-spacing': 320 },
     paint: { 'text-color': '#000000', 'text-halo-color': '#ffffff', 'text-halo-width': 2.2 },
   });
   map.addLayer({
     id: 'lift-labels', type: 'symbol', source: 'ski', filter: ['==', ['get', 'kind'], 'lift'],
     minzoom: 12.5,
     // nazwy wyciągów większe niż tras: to po nich się orientujemy na stoku
-    layout: { 'symbol-placement': 'line', 'text-field': ['get', 'label'], 'text-size': ['interpolate', ['linear'], ['zoom'], 12.5, 15, 15, 17, 17, 19], 'text-font': ['Noto Sans Bold'] },
+    layout: { 'symbol-placement': 'line', 'text-field': ['get', 'label'], 'text-size': ['interpolate', ['linear'], ['zoom'], 12.5, 15, 15, 17, 17, 19], 'text-font': ['Noto Sans Bold'],
+      'text-offset': [0, -1.1], 'text-max-angle': 35, 'symbol-spacing': 360 },
     paint: { 'text-color': '#000000', 'text-halo-color': '#ffffff', 'text-halo-width': 2.6 },
   });
 
@@ -142,6 +145,17 @@ export function setPicking(map, on) {
 const DPL = { novice: 'zielona', easy: 'niebieska', intermediate: 'czerwona', advanced: 'czarna', expert: 'czarna', freeride: 'freeride' };
 const diffPl = (d) => DPL[d] || 'trasa';
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+// Znacznik „A” w trakcie wskazywania trasy A → B (null = usuń)
+let pickMark = null;
+export function setPickMark(map, coord) {
+  pickMark?.remove(); pickMark = null;
+  if (!coord) return;
+  const el = document.createElement('div');
+  el.className = 'rmark start';
+  el.innerHTML = '<b>A</b><i></i>';
+  pickMark = new maplibregl.Marker({ element: el, anchor: 'right' }).setLngLat(coord).addTo(map);
+}
 
 // Rysuje trasę (wynik Router.route) albo czyści ją, gdy route = null
 let routeMarkers = [];

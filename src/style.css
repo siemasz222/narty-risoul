@@ -259,3 +259,5 @@ button.link { background: none; padding: 0; color: var(--violet); text-decoratio
 #btn-pick { font-size: 15px; }
 body.picking #btn-pick { color: #fff; }
 .mi .eta-chip { display: inline-block; margin-top: 3px; background: #f1edff; border-radius: 10px; padding: 2px 8px; }
+.pick-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pick-row .pick-btn { font-size: 15px; padding: 14px 8px; }

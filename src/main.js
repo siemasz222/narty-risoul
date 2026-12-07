@@ -2,7 +2,7 @@ import '@fontsource-variable/nunito';
 import './style.css';
 import { registerSW } from 'virtual:pwa-register';
 import { rpc, token, setToken, configured, syncTokenCookie } from './api.js';
-import { createMap, addSkiLayers, setRoute, setPicking, Markers, downloadOffline, esc } from './map.js';
+import { createMap, addSkiLayers, setRoute, setPicking, setPickMark, Markers, downloadOffline, esc } from './map.js';
 import { Router, typePl } from './routing.js';
 import { describePlace, ago, hhmm, fmtMin, dist, DIFF_COLOR, personColor } from './geo.js';
 import { loadWeather, wmo, snowSum, hourIndex } from './weather.js';
@@ -248,7 +248,8 @@ async function startApp() {
   $('#btn-locate').onclick = () => { startGeo(true); if (S.pos) S.map.flyTo({ center: [S.pos.lon, S.pos.lat], zoom: 15 }); };
   if ($('#btn-offline')) $('#btn-offline').onclick = offlineDialog;
   if ($('#btn-install')) $('#btn-install').onclick = installApp;
-  $('#btn-pick').onclick = () => (S.picking ? stopPick() : startPick());
+  // „Dokąd?” na mapie: zawsze z mojej pozycji
+  $('#btn-pick').onclick = () => { if (S.picking) return stopPick(); S.routeForm.from = 'me'; startPick('to'); };
   $('#pick-x').onclick = stopPick;
 
   if (localStorage.getItem('geo') === '1') startGeo(false);
@@ -643,10 +644,12 @@ function renderRoute() {
   v.innerHTML = `${hero('Dokąd jedziemy?', 'Trasa z czasem dojazdu i przesiadkami')}
     <div class="content">
       <button class="primary big hotel-btn" id="r-hotel">🏨 Wracam do hotelu</button>
-      <button class="big pick-btn" id="r-pick">🎯 Wskaż cel palcem na mapie</button>
+      <div class="pick-row"><button class="big pick-btn" id="r-pick">🎯 Cel na mapie</button><button class="big pick-btn" id="r-ab">📐 Z punktu A do B</button></div>
       ${people.length ? `<div class="quick">${people.map((m) => `<button data-to="m:${m.id}"><span class="dot" style="background:${personColor(m.nick)}"></span>Do: ${esc(m.nick)}</button>`).join('')}</div>` : ''}
       <div class="card">
         <label>Skąd<select id="r-from"><option value="me">📍 Moja pozycja (GPS)</option><option value="hotel">🏨 Hotel MMV Le Silvana</option>
+          <option value="__pickfrom">🎯 Wskaż start na mapie…</option>
+          ${S.pickFrom ? '<option value="pickfrom">📍 Start wskazany na mapie (A)</option>' : ''}
           <optgroup label="Górna stacja wyciągu">${liftOptions('top:', f.from)}</optgroup>
           <optgroup label="Dolna stacja wyciągu">${liftOptions('bot:', f.from)}</optgroup></select></label>
         <label>Dokąd<select id="r-to">
@@ -669,7 +672,13 @@ function renderRoute() {
     </div>`;
   $('#r-from').value = f.from; $('#r-to').value = f.to; $('#r-level').value = f.level; $('#r-avoid').value = f.avoid;
   const readForm = () => Object.assign(f, { from: $('#r-from').value, to: $('#r-to').value, level: $('#r-level').value, avoid: $('#r-avoid').value, noDrag: $('#r-drag').checked });
-  $('#r-go').onclick = () => { readForm(); if (f.to === '__pick') { f.to = 'hotel'; startPick(); } else computeRoute(); };
+  $('#r-go').onclick = () => {
+    readForm();
+    if (f.from === '__pickfrom') { f.from = 'me'; startPick('from'); return; }
+    if (f.to === '__pick') { f.to = 'hotel'; startPick(); } else computeRoute();
+  };
+  $('#r-from').onchange = () => { if ($('#r-from').value === '__pickfrom') { readForm(); f.from = 'me'; startPick('from'); } };
+  $('#r-ab').onclick = () => { readForm(); if (f.to === '__pick') f.to = 'hotel'; startPick('from', true); };
   $('#r-pick').onclick = () => { readForm(); if (f.to === '__pick') f.to = 'hotel'; startPick(); };
   $('#r-to').onchange = () => { if ($('#r-to').value === '__pick') { readForm(); f.to = 'hotel'; startPick(); } };
   $('#r-hotel').onclick = () => { readForm(); Object.assign(f, { from: 'me', to: 'hotel' }); computeRoute(); };
@@ -687,6 +696,7 @@ function endpoint(v) {
     return { node, snap: d };
   }
   if (v === 'pick') return S.pick ? { node: S.pick.node, snap: S.pick.d } : { error: 'Wskaż cel na mapie.' };
+  if (v === 'pickfrom') return S.pickFrom ? { node: S.pickFrom.node, snap: S.pickFrom.d } : { error: 'Wskaż start na mapie.' };
   if (v.startsWith('top:')) return { node: g.lifts[+v.slice(4)].top };
   if (v.startsWith('bot:')) return { node: g.lifts[+v.slice(4)].bottom };
   return { error: 'Wybierz start i cel.' };
@@ -698,6 +708,15 @@ function destName(v) {
   if (v === 'pick') return 'wskazane miejsce';
   if (v.startsWith('bot:')) return S.graph.lifts[+v.slice(4)].name;
   return 'cel';
+}
+// skąd (pokazywane w panelu trasy, gdy start nie jest Twoją pozycją)
+function fromName(v) {
+  if (v === 'me') return '';
+  if (v === 'hotel') return 'Hotel';
+  if (v === 'pickfrom') return 'punkt A';
+  if (v.startsWith('top:')) return S.graph.lifts[+v.slice(4)].name + ' (góra)';
+  if (v.startsWith('bot:')) return S.graph.lifts[+v.slice(4)].name + ' (dół)';
+  return '';
 }
 
 // Liczy trasę i od razu pokazuje ją na mapie (kroki są w panelu na dole, zwinięte)
@@ -713,8 +732,10 @@ function computeRoute() {
     toast(res.error, 5000);
     return;
   }
-  res.dest = destName(f.to);
-  if (b.snap > 30) toast(`Cel poza trasą – prowadzę do najbliższego punktu na trasie (${Math.round(b.snap)} m od celu).`, 4500);
+  res.dest = f.to === 'pick' && f.from === 'pickfrom' ? 'punkt B' : destName(f.to);
+  res.from = fromName(f.from);
+  if (a.snap > 30) toast(`Start poza trasą – zaczynam od najbliższego punktu na trasie (${Math.round(a.snap)} m od wskazanego miejsca).`, 4500);
+  else if (b.snap > 30) toast(`Cel poza trasą – prowadzę do najbliższego punktu na trasie (${Math.round(b.snap)} m od celu).`, 4500);
   S.route = res; S.stepsOpen = false;
   showTab('map');
   // trasa ma się zmieścić nad panelem z czasem i pasek zakładek
@@ -739,7 +760,7 @@ function renderSheet() {
   const arrive = new Date(Date.now() + r.secs * 1000).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
   sh.innerHTML = `<div class="grab"></div>
     <div class="sh-top">
-      <div class="sh-eta"><b>${fmtMin(r.secs)}</b><span>do: <b>${esc(r.dest)}</b> · na miejscu ok. ${arrive}</span></div>
+      <div class="sh-eta"><b>${fmtMin(r.secs)}</b><span>${r.from ? `z: <b>${esc(r.from)}</b> · ` : ''}do: <b>${esc(r.dest)}</b> · na miejscu ok. ${arrive}</span></div>
       <button id="r-close" class="round" title="Zamknij trasę">✕</button>
     </div>
     <div class="chain">${r.liftList.length ? r.liftList.map((l, i) => `<span class="lchip"><i>${i + 1}</i><b>${esc(l.name)}</b><small>${esc(l.desc)}</small></span>`).join('<span class="arr">→</span>') : '<span class="lchip"><b>Bez wyciągów – tylko zjazd</b></span>'}</div>
@@ -753,23 +774,37 @@ function renderSheet() {
 }
 
 // ---------------- cel wskazany palcem ----------------
-function startPick() {
+// what: 'to' (cel) albo 'from' (start); ab: po starcie od razu pytamy o cel i liczymy trasę A → B
+function startPick(what = 'to', ab = false) {
   if (!S.router) return;
-  S.picking = true;
+  S.picking = true; S.pickFor = what; S.pickAB = ab;
   showTab('map');
   setPicking(S.map, true);
+  $('#pickbar span').textContent = what === 'from'
+    ? `👆 Dotknij mapy tam, skąd startujesz${ab ? ' (punkt A)' : ''}`
+    : ab ? '👆 Teraz dotknij celu (punkt B)' : '👆 Dotknij mapy tam, dokąd chcesz dojechać';
   $('#pickbar').hidden = false;
   document.body.classList.add('picking');
 }
 function stopPick() {
   S.picking = false;
   setPicking(S.map, false);
+  setPickMark(S.map, null);
   $('#pickbar').hidden = true;
   document.body.classList.remove('picking');
 }
 function pickAt(coord) {
   const [node, d] = S.router.nearestNode(coord);
   if (node < 0) return;
+  if (S.pickFor === 'from') {
+    S.pickFrom = { node, d };
+    S.routeForm.from = 'pickfrom';
+    if (S.pickAB) { startPick('to', true); setPickMark(S.map, S.graph.nodes[node]); return; }
+    stopPick();
+    showTab('route'); // start ustawiony: wybierz cel w formularzu
+    toast('Start ustawiony. Wybierz, dokąd jedziesz, i stuknij „Pokaż trasę na mapie”.', 4500);
+    return;
+  }
   S.pick = { node, d };
   stopPick();
   goRoute({ to: 'pick' });
