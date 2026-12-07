@@ -1,7 +1,7 @@
 import '@fontsource-variable/nunito';
 import './style.css';
 import { registerSW } from 'virtual:pwa-register';
-import { rpc, token, setToken, configured } from './api.js';
+import { rpc, token, setToken, configured, syncTokenCookie } from './api.js';
 import { createMap, addSkiLayers, setRoute, setPicking, Markers, downloadOffline, esc } from './map.js';
 import { Router, typePl } from './routing.js';
 import { describePlace, ago, hhmm, fmtMin, dist, DIFF_COLOR, personColor } from './geo.js';
@@ -57,6 +57,7 @@ async function boot() {
     }
   }
   if (!token()) return renderGate('join');
+  syncTokenCookie();
   try {
     S.me = await rpc('whoami');
     localStorage.setItem('me', JSON.stringify(S.me));
@@ -110,18 +111,26 @@ function renderGate(kind) {
   let body;
   if (kind === 'config') body = `<p>Aplikacja nie jest jeszcze połączona z bazą danych.</p>`;
   else if (kind === 'join') {
-    body = `<h2>Wskakuj do ekipy! 🎿</h2>
+    // Ikona na ekranie (zwłaszcza iPhone) ma osobne logowanie niż przeglądarka: tu najpierw „mam już konto”
+    const app = isStandalone();
+    const canPaste = Boolean(navigator.clipboard?.readText);
+    const has = `<details class="small ${app ? 'has-first' : ''}" id="j-has" ${app ? 'open' : ''}><summary>${app ? 'Masz już konto w przeglądarce?' : 'Masz już konto na innym telefonie?'}</summary>
+        <p class="muted">${app
+          ? 'Ikona na ekranie loguje się osobno. Otwórz aplikację w przeglądarce (Safari / Chrome), wejdź w <b>Ekipa → „📱 Zaloguj się na innym telefonie”</b>, stuknij <b>Kopiuj</b>, wróć tutaj i stuknij <b>Wklej</b>.'
+          : 'Tam, gdzie aplikacja działa, wejdź w Ekipa → „📱 Zaloguj się na innym telefonie”, skopiuj link i wklej go tutaj (albo poproś admina o link).'}</p>
+        ${canPaste ? '<button id="j-paste" class="primary">📋 Wklej link i zaloguj</button>' : ''}
+        <label>Link logowania<input id="j-link" autocapitalize="off" placeholder="https://…#login=…"></label>
+        <button id="j-login" ${canPaste ? '' : 'class="primary"'}>Zaloguj</button>
+        <p class="err" id="j-lerr"></p>
+      </details>`;
+    body = `<h2>${app ? 'Cześć! 🎿' : 'Wskakuj do ekipy! 🎿'}</h2>
+      ${app ? has + '<p class="muted or">Jesteś tu pierwszy raz? Dołącz poniżej.</p>' : ''}
       <p class="muted">Wpisz ksywę, pod którą zobaczą Cię znajomi. Admin wpuści Cię do grupy.</p>
       <label>Twoja ksywa<input id="j-nick" maxlength="24" autocomplete="nickname" placeholder="np. Bigos"></label>
       <label ${inv ? 'hidden' : ''}>Kod zaproszenia<input id="j-code" value="${esc(inv)}" autocapitalize="off"></label>
       <button class="primary big" id="j-go">Dołączam</button>
       <p class="err" id="j-err"></p>
-      <details class="small" id="j-has"><summary>Masz już konto na innym telefonie?</summary>
-        <p class="muted">Tam, gdzie aplikacja działa, wejdź w Ekipa → „📱 Zaloguj się na innym telefonie”, skopiuj link i wklej go tutaj (albo poproś admina o link).</p>
-        <label>Link logowania<input id="j-link" autocapitalize="off" placeholder="https://…#login=…"></label>
-        <button id="j-login" class="primary">Zaloguj</button>
-        <p class="err" id="j-lerr"></p>
-      </details>
+      ${app ? '' : has}
       ${installHint()}`;
   } else if (kind === 'pending') {
     body = `<h2>Prawie gotowe! ⏳</h2><p>Cześć <b>${esc(S.me.nick)}</b>! Admin musi Cię jeszcze wpuścić. Ta strona odświeży się sama.</p>${installHint()}`;
@@ -131,13 +140,20 @@ function renderGate(kind) {
   } else body = `<h2>Brak zasięgu 📵</h2><p>Otwórz aplikację ponownie, gdy złapiesz internet.</p>`;
   g.innerHTML = `<div class="gate-sky">${MOUNTAINS}</div><div class="card gate-card">${logo}${body}</div>`;
   if (kind === 'join') {
-    $('#j-login').onclick = async () => {
-      const raw = $('#j-link').value.trim();
-      const code = (/login=([A-Za-z0-9]+)/.exec(raw) || [, raw])[1];
+    const loginWith = async (raw) => {
+      const code = (/login=([A-Za-z0-9]+)/.exec(raw) || [, /^[A-Za-z0-9]{10,}$/.test(raw) ? raw : ''])[1];
       $('#j-lerr').textContent = '';
-      if (!code) return;
+      if (!code) { $('#j-lerr').textContent = 'To nie wygląda na link logowania. Skopiuj go jeszcze raz.'; return; }
       try { const r = await rpc('device_login', { p_code: code }, false); setToken(r.token); location.reload(); }
       catch (e) { $('#j-lerr').textContent = e.message; }
+    };
+    $('#j-login').onclick = () => loginWith($('#j-link').value.trim());
+    if ($('#j-paste')) $('#j-paste').onclick = async () => {
+      let raw = '';
+      try { raw = (await navigator.clipboard.readText()).trim(); } catch {}
+      if (!raw) { $('#j-lerr').textContent = 'Nie udało się wkleić. Przytrzymaj pole „Link logowania”, wybierz Wklej i stuknij Zaloguj.'; return; }
+      $('#j-link').value = raw;
+      loginWith(raw);
     };
     $('#j-go').onclick = async () => {
       const nick = $('#j-nick').value.trim(), code = $('#j-code').value.trim();
@@ -170,6 +186,9 @@ async function installApp() {
   const ios = /iphone|ipad|ipod/i.test(ua);
   const notSafari = ios && /crios|fxios|edgios|fban|fbav|instagram|line\/|whatsapp/i.test(ua);
   const inApp = /fban|fbav|instagram|whatsapp|; wv\)/i.test(ua);
+  // iPhone: ikona ma osobne logowanie. Ciasteczko zwykle wystarcza (iOS 17.2+), a na wszelki wypadek
+  // od razu kopiujemy jednorazowy link logowania, który w ikonie wkleja się jednym przyciskiem.
+  const copied = ios && S.me && token() && copyLater(rpc('device_link').then((c) => `${location.origin}${location.pathname}#login=${c}`));
   const steps = ios
     ? `${notSafari ? '<li>Skopiuj link i otwórz go w <b>Safari</b> (na iPhonie ikonę dodaje tylko Safari).</li>' : ''}
        <li>Stuknij <b>Udostępnij</b> (kwadrat ze strzałką w górę, na dole ekranu).</li>
@@ -181,9 +200,22 @@ async function installApp() {
   m.hidden = false;
   m.innerHTML = `<div class="card"><h2>📲 Ikona na ekranie telefonu</h2>
     <ol class="howto">${steps}</ol>
-    <p class="muted">Potem uruchamiaj aplikację z ikony „Ski Dream Team”: otworzy się na pełnym ekranie, a Ty zostaniesz zalogowany.</p>
+    <p class="muted">Potem uruchamiaj aplikację z ikony „Ski Dream Team”: otworzy się na pełnym ekranie.</p>
+    ${copied ? '<p class="hint">🔑 Skopiowałem też Twój link logowania. Gdyby ikona po otwarciu nie wiedziała, kim jesteś, stuknij w niej <b>„📋 Wklej link i zaloguj”</b>.</p>' : ''}
     <div class="row"><button class="primary" id="in-x">Rozumiem</button></div></div>`;
   $('#in-x').onclick = () => (m.hidden = true);
+}
+
+// Schowek z tekstem, który dopiero powstaje (Safari wymaga, by zapis zaczął się w chwili stuknięcia)
+function copyLater(textPromise) {
+  try {
+    if (window.ClipboardItem && navigator.clipboard?.write) {
+      navigator.clipboard.write([new ClipboardItem({ 'text/plain': textPromise.then((t) => new Blob([t], { type: 'text/plain' })) })]).catch(() => {});
+      return true;
+    }
+    if (navigator.clipboard?.writeText) { textPromise.then((t) => navigator.clipboard.writeText(t)).catch(() => {}); return true; }
+  } catch {}
+  return false;
 }
 
 function installHint() {
@@ -312,7 +344,7 @@ async function refreshCond() {
   S.weatherFailed = !w && !S.weather;
   if (st) { S.status = st; localStorage.setItem('status', JSON.stringify(st)); }
   else S.status = S.status || JSON.parse(localStorage.getItem('status') || 'null');
-  if (S.tab === 'cond') renderCond();
+  if (S.tab === 'cond') { const sc = $('#view').scrollTop; renderCond(); $('#view').scrollTop = sc; } // bez skoku na górę
 }
 
 // Krótki, wesoły tekst o śniegu
@@ -392,11 +424,11 @@ function renderCond() {
       <div class="wrow">${w ? now(w.low, 'Dół 1850 m') + now(w.high, 'Góra 2570 m') : `<p class="muted">${S.weatherFailed ? 'Nie udało się pobrać prognozy. Spróbuję ponownie, gdy wróci internet.' : 'Wczytuję pogodę…'}</p>`}</div>
       <h3>Najbliższe godziny na górze</h3>${hours(w?.high)}
       <h3>Prognoza</h3>${days(w?.low)}
-      <button class="toggle" id="cams-btn">📷 Kamery na żywo <span>${WEBCAMS.length} ▾</span></button>
-      <div id="cams" class="cams" hidden>${WEBCAMS.map((c) => `<a href="${c.url}" target="_blank" rel="noopener">${esc(c.name)} <span>↗</span></a>`).join('')}</div>
+      <button class="toggle" id="cams-btn">📷 Kamery na żywo <span>${WEBCAMS.length} ${S.camsOpen ? '▴' : '▾'}</span></button>
+      <div id="cams" class="cams" ${S.camsOpen ? '' : 'hidden'}>${WEBCAMS.map((c) => `<a href="${c.url}" target="_blank" rel="noopener">${esc(c.name)} <span>↗</span></a>`).join('')}</div>
       <p class="foot">Śnieg: ${snow ? 'pomiar ośrodka (skipass.com)' : 'model Open-Meteo'}. Prognoza: Open-Meteo.com (CC BY 4.0). Mapa: © OpenStreetMap contributors, OpenFreeMap.</p>
     </div>`;
-  $('#cams-btn').onclick = () => { const c = $('#cams'); c.hidden = !c.hidden; $('#cams-btn span').textContent = `${WEBCAMS.length} ${c.hidden ? '▾' : '▴'}`; };
+  $('#cams-btn').onclick = () => { const c = $('#cams'); c.hidden = !c.hidden; S.camsOpen = !c.hidden; $('#cams-btn span').textContent = `${WEBCAMS.length} ${c.hidden ? '▾' : '▴'}`; };
 }
 
 // ---------------- ekipa ----------------
@@ -410,7 +442,10 @@ function renderGroup(soft) {
     bindMemberButtons();
     return;
   }
-  const openAdmin = v.querySelector('#adm')?.open;
+  // odświeżanie co 20 s nie może zamykać tego, co ktoś właśnie rozwinął ani przewijać ekranu
+  const openIds = soft ? [...v.querySelectorAll('details[open][id]')].map((d) => d.id) : [];
+  const scroll = v.scrollTop, nickTyped = soft ? $('#nick')?.value : null;
+  const openAdmin = openIds.includes('adm');
   const until = g.me.share_until && new Date(g.me.share_until) > new Date() ? new Date(g.me.share_until) : null;
   const onSlope = g.members.filter((m) => m.pos && Date.now() - new Date(m.pos.t) < 15 * 60e3).length;
   v.innerHTML = `
@@ -426,15 +461,20 @@ function renderGroup(soft) {
       </div>
       <div id="members">${membersHtml()}</div>
       ${g.me.is_admin ? adminHtml(openAdmin) : ''}
-      <details class="small"><summary>📱 Zaloguj się na innym telefonie</summary>
+      <details class="small" id="g-dev"><summary>📱 Zaloguj się na innym telefonie</summary>
         <div class="card"><p class="muted">Utworzysz jednorazowy link (ważny 24 h). Otwórz go na drugim telefonie lub w innej przeglądarce, a będziesz tam zalogowany jako <b>${esc(g.me.nick)}</b>. Tutaj też zostajesz zalogowany.</p>
           <button id="dev-link" class="primary">Utwórz link logowania</button></div>
       </details>
-      <details class="small"><summary>Zmień swoją ksywę</summary>
+      <details class="small" id="g-nick"><summary>Zmień swoją ksywę</summary>
         <div class="card"><label>Ksywa<input id="nick" value="${esc(g.me.nick)}" maxlength="24"></label><button id="nick-save" class="primary">Zapisz</button></div>
       </details>
       <p class="foot">${APP} · wersja ${__BUILD__}</p>
     </div>`;
+  if (soft) {
+    openIds.forEach((id) => { const d = v.querySelector('#' + id); if (d) d.open = true; });
+    if (nickTyped != null) $('#nick').value = nickTyped;
+    v.scrollTop = scroll;
+  }
 
   v.querySelectorAll('[data-sh]').forEach((b) => (b.onclick = () => setSharing(b.dataset.sh)));
   $('#sh-off') && ($('#sh-off').onclick = () => setSharing(null));
@@ -558,12 +598,14 @@ function loginLinkDialog(code, nick) {
   m.innerHTML = `<div class="card"><h2>📱 Link logowania</h2>
     <p>Otwórz go na nowym telefonie, a zalogujesz się jako <b>${esc(nick || '')}</b>. Działa <b>jeden raz</b> przez 24 h, więc nie wysyłaj go nikomu innemu.</p>
     <p class="muted break">${esc(link)}</p>
-    <div class="row"><button class="primary" id="dl-share">${navigator.share ? 'Wyślij' : 'Kopiuj'}</button><button id="dl-x">Zamknij</button></div></div>`;
+    <p class="muted">Ikona na ekranie iPhone'a loguje się osobno: stuknij <b>Kopiuj</b>, otwórz ikonę i stuknij tam <b>„📋 Wklej link i zaloguj”</b>.</p>
+    <div class="row"><button class="primary" id="dl-copy">Kopiuj</button>${navigator.share ? '<button id="dl-share">Wyślij</button>' : ''}<button id="dl-x">Zamknij</button></div></div>`;
   $('#dl-x').onclick = () => (m.hidden = true);
-  $('#dl-share').onclick = async () => {
-    if (navigator.share) { try { await navigator.share({ title: APP, text: 'Link logowania do Ski Dream Team:', url: link }); } catch {} }
-    else { await navigator.clipboard?.writeText(link); toast('Skopiowano link.'); }
+  $('#dl-copy').onclick = async () => {
+    try { await navigator.clipboard.writeText(link); toast('Skopiowano link logowania.'); }
+    catch { toast('Nie udało się skopiować. Przytrzymaj link powyżej i wybierz Kopiuj.', 5000); }
   };
+  if ($('#dl-share')) $('#dl-share').onclick = async () => { try { await navigator.share({ title: APP, text: 'Link logowania do Ski Dream Team:', url: link }); } catch {} };
 }
 function confirmDo(q, fn) {
   const m = $('#modal');
