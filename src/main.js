@@ -224,14 +224,15 @@ async function startApp() {
   poll();
   setInterval(() => { if (!document.hidden) poll(); }, 20000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { poll(); refreshCond(); } });
-  addEventListener('online', () => poll());
+  addEventListener('online', () => { poll(); refreshCond(); });
   refreshCond();
   setInterval(() => { if (!document.hidden) refreshCond(); }, 15 * 60 * 1000);
   if (!localStorage.getItem('offlineAt')) setTimeout(() => toast('Wskazówka: „Zapisz mapę” zapisuje mapę na telefonie na wypadek braku zasięgu.', 6000), 4000);
 }
 
 async function fetchJson(u) {
-  try { const r = await fetch(u, { cache: 'no-cache' }); if (r.ok) return r.json(); } catch {}
+  // await w środku try: strona logowania hotelowego Wi-Fi zwraca HTML zamiast JSON-a
+  try { const r = await fetch(u, { cache: 'no-cache' }); if (r.ok) return await r.json(); } catch {}
   return null;
 }
 
@@ -246,6 +247,9 @@ async function poll() {
     if (S.group) S.group.offline = true;
   }
   if (!S.group) return;
+  // GPS mógł odpowiedzieć, zanim przyszedł stan grupy (np. po ponownym otwarciu aplikacji):
+  // wtedy pozycja nie poszła, bo nie było jeszcze wiadomo, że udostępniamy. Wyślij ją teraz.
+  if (!S.group.offline) maybeSend();
   S.markers.setPeople(S.group.members, S.group.me.id);
   const pend = S.group.pending?.length || 0;
   $('#badge').hidden = !pend; $('#badge').textContent = pend;
@@ -305,6 +309,7 @@ function showTab(t) {
 async function refreshCond() {
   const [w, st] = await Promise.all([loadWeather(), fetchJson('data/status.json')]);
   if (w) S.weather = w;
+  S.weatherFailed = !w && !S.weather;
   if (st) { S.status = st; localStorage.setItem('status', JSON.stringify(st)); }
   else S.status = S.status || JSON.parse(localStorage.getItem('status') || 'null');
   if (S.tab === 'cond') renderCond();
@@ -384,7 +389,7 @@ function renderCond() {
       ${w?.stale ? `<p class="warn">Brak zasięgu: prognoza z ${ago(w.t)}.</p>` : ''}
       ${snowCard}
       ${status}
-      <div class="wrow">${w ? now(w.low, 'Dół 1850 m') + now(w.high, 'Góra 2570 m') : '<p class="muted">Wczytuję pogodę…</p>'}</div>
+      <div class="wrow">${w ? now(w.low, 'Dół 1850 m') + now(w.high, 'Góra 2570 m') : `<p class="muted">${S.weatherFailed ? 'Nie udało się pobrać prognozy. Spróbuję ponownie, gdy wróci internet.' : 'Wczytuję pogodę…'}</p>`}</div>
       <h3>Najbliższe godziny na górze</h3>${hours(w?.high)}
       <h3>Prognoza</h3>${days(w?.low)}
       <button class="toggle" id="cams-btn">📷 Kamery na żywo <span>${WEBCAMS.length} ▾</span></button>

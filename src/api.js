@@ -32,7 +32,9 @@ export async function rpc(name, args = {}, withToken = true) {
     throw new ApiError('OFFLINE', 'Brak połączenia z internetem.');
   }
   const text = await res.text();
-  const data = text ? JSON.parse(text) : null;
+  let data = null;
+  // HTML zamiast JSON-a = strona logowania Wi-Fi (hotel, bar) albo brak sieci
+  try { data = text ? JSON.parse(text) : null; } catch { throw new ApiError('OFFLINE', 'Brak połączenia z internetem.'); }
   if (!res.ok) {
     const code = Object.keys(ERRORS).find((k) => (data?.message || '').includes(k));
     throw new ApiError(code || 'ERR', code ? ERRORS[code] : `Błąd serwera: ${data?.message || res.status}`);
