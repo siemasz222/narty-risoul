@@ -1,1 +1,5 @@
-https://risoul.labellemontagne.com/_astro/selectors.BVgkP9cE.js
+https://lbm-lumiplan-api.vercel.app/pois?resort=765
+https://lbm-lumiplan-api.vercel.app/pois?resort=750
+https://lbm-lumiplan-api.vercel.app/lifts?resort=750
+https://lbm-lumiplan-api.vercel.app/snow?resort=765
+https://risoul.labellemontagne.com/_astro/fetcher.C0PrInQI.js
