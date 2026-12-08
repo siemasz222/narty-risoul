@@ -1,0 +1,5 @@
+1 200 273674 https://risoul.labellemontagne.com/fr/hiver/infos-pistes/
+2 200 97788 https://www.risoul.com/en-direct.html
+3 200 143923 https://www.risoul.com/le-domaine-skiable-de-risoul-la-foret-blanche.html
+4 200 333072 https://www.vars.com/
+5 200 224207 https://www.skipass.com/neige/risoul.html
