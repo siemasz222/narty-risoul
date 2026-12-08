@@ -17,7 +17,7 @@ const S = {
   graph: null, ski: null, router: null, map: null, markers: null,
   me: null, group: null, pos: null, weather: null, status: null,
   lumi: JSON.parse(localStorage.getItem('lumi') || 'null'), closed: null, liftsOpen: false,
-  tab: 'map', lastSent: 0, lastSentPos: null, watchId: null, route: null, stepsOpen: false,
+  tab: 'map', geoErr: null, lastSent: 0, lastSentPos: null, watchId: null, route: null, stepsOpen: false,
   routeForm: { from: 'me', to: 'hotel', level: 'srednio', avoid: 'none', noDrag: false },
 };
 
@@ -298,18 +298,69 @@ function sharing() {
 }
 
 // ---------------- GPS ----------------
+// Prośba o lokalizację musi paść od razu w kliknięciu (bez czekania na serwer),
+// inaczej Samsung Internet i inne przeglądarki na Chromium potrafią ją od razu odrzucić.
+// Błędy mówią prawdziwą przyczynę: zablokowana strona, zablokowana przeglądarka/aplikacja w Androidzie,
+// wyłączony GPS albo po prostu brak sygnału.
 function startGeo(user) {
-  if (!('geolocation' in navigator)) return toast('Ten telefon nie udostępnia lokalizacji.');
-  if (S.watchId !== null) return;
-  S.watchId = navigator.geolocation.watchPosition((p) => {
+  if (!('geolocation' in navigator)) { S.geoErr = 'Ta przeglądarka nie udostępnia lokalizacji.'; return user && toast(S.geoErr, 6000); }
+  if (!window.isSecureContext) { S.geoErr = 'Lokalizacja działa tylko na stronie https.'; return user && toast(S.geoErr, 6000); }
+  if (S.watchId !== null) { if (user && !S.pos) toast('Szukam Twojej pozycji…'); return; }
+  const ok = (p) => {
     localStorage.setItem('geo', '1');
+    S.geoErr = null;
     S.pos = { lat: p.coords.latitude, lon: p.coords.longitude, alt: p.coords.altitude, acc: p.coords.accuracy, t: Date.now() };
     S.markers?.setMe(S.pos);
     maybeSend();
-  }, (err) => {
-    S.watchId = null;
-    if (user) toast(err.code === 1 ? 'Brak zgody na lokalizację. Włącz ją w ustawieniach przeglądarki.' : 'Nie udało się ustalić pozycji.');
-  }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 30000 });
+  };
+  let precise = true;
+  const fail = async (err) => {
+    stopGeo();
+    // brak sygnału / za długo przy dokładnym GPS: spróbuj jeszcze raz zwykłą dokładnością (Wi-Fi, sieć)
+    if (err.code !== 1 && precise) { precise = false; watch(); return; }
+    S.geoErr = await geoErrorText(err);
+    if (S.tab === 'group') renderGroup(true);
+    if (user) S.tab === 'group' ? toast('Lokalizacja nie działa – instrukcja jest w karcie powyżej.') : toast(S.geoErr, 12000);
+  };
+  const watch = () => {
+    S.watchId = navigator.geolocation.watchPosition(ok, fail,
+      { enableHighAccuracy: precise, maximumAge: 15000, timeout: precise ? 20000 : 30000 });
+  };
+  watch();
+}
+
+function stopGeo() {
+  if (S.watchId !== null) navigator.geolocation.clearWatch(S.watchId);
+  S.watchId = null;
+}
+
+// instrukcje pod konkretną przeglądarkę (strona nie może sama nadać zgody ani otworzyć ustawień telefonu)
+function geoBrowser() {
+  const ua = navigator.userAgent;
+  const icon = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (/SamsungBrowser/i.test(ua)) return { app: 'Samsung Internet', icon,
+    site: 'w Samsung Internet: ☰ Menu (na dole) → Ustawienia → Witryny i pobieranie → Uprawnienia witryn → Lokalizacja → siemasz222.github.io → Zezwalaj' };
+  if (/iPhone|iPad|iPod/i.test(ua)) return { app: 'Safari', icon, ios: true,
+    site: 'na iPhonie: Ustawienia → Prywatność i ochrona → Usługi lokalizacji → włącz, a niżej „Witryny Safari” → „Podczas używania aplikacji”. W Safari: „aA” przy adresie → Ustawienia witryny → Lokalizacja → Pozwól' };
+  if (/Firefox/i.test(ua)) return { app: 'Firefox', icon, site: 'w Firefoksie: kłódka przy adresie → Uprawnienia → Lokalizacja → Zezwól' };
+  if (/EdgA|Edg\//i.test(ua)) return { app: 'Edge', icon, site: 'w Edge: kłódka przy adresie → Uprawnienia → Lokalizacja → Zezwalaj' };
+  if (/OPR\/|Opera/i.test(ua)) return { app: 'Opera', icon, site: 'w Operze: kłódka przy adresie → Ustawienia witryny → Lokalizacja → Zezwalaj' };
+  return { app: /Chrome/i.test(ua) ? 'Chrome' : 'przeglądarka', icon, site: 'w Chrome: kłódka/ikonka przy adresie → Uprawnienia → Lokalizacja → Zezwalaj (albo ⋮ → Ustawienia → Ustawienia witryn → Lokalizacja)' };
+}
+
+async function geoErrorText(err) {
+  const tech = ` (kod ${err.code}${err.message ? ': ' + err.message : ''})`;
+  if (err.code === 2) return 'Telefon nie zna teraz Twojej pozycji. Sprawdź, czy lokalizacja w telefonie jest włączona, i spróbuj za chwilę.' + tech;
+  if (err.code === 3) return 'GPS długo nie odpowiada (słaby sygnał). Wyjdź na zewnątrz albo spróbuj za chwilę.' + tech;
+  let perm = null;
+  try { perm = (await navigator.permissions?.query({ name: 'geolocation' }))?.state ?? null; } catch {}
+  const b = geoBrowser();
+  const android = `Ustawienia telefonu → Aplikacje → ${b.app}${b.icon ? ' (a jeśli otwierasz z ikony na ekranie, także „Ski Dream Team”)' : ''} → Uprawnienia → Lokalizacja → „Zezwalaj tylko podczas używania aplikacji” i włącz „Używaj dokładnej lokalizacji”. Sprawdź też, czy lokalizacja w telefonie jest włączona (szybkie ustawienia).`;
+  const where = ` Aplikacja działa teraz w: ${b.app}${b.icon ? ' (otwarta z ikony)' : ''} – ustawienia zmieniaj właśnie tam.`;
+  if (b.ios) return 'Brak zgody na lokalizację. Włącz ją ' + b.site + '.' + where + tech;
+  if (perm === 'denied') return 'Ta strona ma zablokowaną lokalizację. Włącz ją ' + b.site + '.' + where + tech;
+  if (perm === 'granted') return `${b.app} pozwala tej stronie, ale telefon nie pozwala przeglądarce. ${android}` + where + tech;
+  return 'Lokalizacja nie została dopuszczona. Kliknij „Spróbuj jeszcze raz” i w okienku wybierz „Zezwól”. Jeśli okienko się nie pokazuje: ' + android + where + tech;
 }
 
 async function maybeSend(force) {
@@ -512,6 +563,7 @@ function renderGroup(soft) {
             <small>${until ? 'Ekipa widzi, gdzie jesteś, gdy masz otwartą aplikację.' : 'Ekipa nie widzi, gdzie jesteś.'}</small></div>
           <button id="sh-toggle" class="switch ${until ? 'on' : ''}" role="switch" aria-checked="${until ? 'true' : 'false'}" aria-label="Udostępniaj moją lokalizację"><span>${until ? 'TAK' : 'NIE'}</span><i></i></button>
         </div>
+        ${S.geoErr ? `<p class="warn geo-err">⚠️ ${esc(S.geoErr)}<br><button id="geo-retry" class="primary">Spróbuj jeszcze raz</button></p>` : until && !S.pos ? '<p class="muted">Szukam Twojej pozycji GPS…</p>' : ''}
       </div>
       <div id="members">${membersHtml()}</div>
       ${g.me.is_admin ? adminHtml(openAdmin) : ''}
@@ -522,7 +574,7 @@ function renderGroup(soft) {
       <details class="small" id="g-nick"><summary>Zmień swoją ksywę</summary>
         <div class="card"><label>Ksywa<input id="nick" value="${esc(g.me.nick)}" maxlength="24"></label><button id="nick-save" class="primary">Zapisz</button></div>
       </details>
-      <p class="foot">${APP} · wersja ${__VERSION__} <small>(${__BUILD__})</small></p>
+      <p class="foot">${APP} · wersja ${__VERSION__} <small>(${__BUILD__})</small><br><small>Działa w: <b>${geoBrowser().app}</b>${geoBrowser().icon ? ' · otwarta z ikony na ekranie' : ' · otwarta jako strona'}</small></p>
     </div>`;
   if (soft) {
     openIds.forEach((id) => { const d = v.querySelector('#' + id); if (d) d.open = true; });
@@ -531,6 +583,7 @@ function renderGroup(soft) {
   }
 
   $('#sh-toggle').onclick = () => setSharing(until ? null : 'on');
+  if ($('#geo-retry')) $('#geo-retry').onclick = () => { S.geoErr = null; renderGroup(true); startGeo(true); };
   $('#dev-link').onclick = async () => { try { loginLinkDialog(await rpc('device_link'), g.me.nick); } catch (e) { toast(e.message); } };
   $('#nick-save').onclick = async () => { try { await rpc('set_nick', { p_nick: $('#nick').value }); toast('Zmieniono ksywę.'); poll(); } catch (e) { toast(e.message); } };
   bindMemberButtons();
@@ -582,9 +635,9 @@ function seenAt(iso) {
 async function setSharing(mode) {
   // jeden przełącznik: włączone = do odwołania (pozycja i tak idzie tylko przy otwartej aplikacji)
   const until = mode ? new Date('2999-01-01') : null;
+  if (until) startGeo(true); // od razu, jeszcze w kliknięciu
   try {
     await rpc('set_sharing', { p_until: until?.toISOString() ?? null });
-    if (until) { startGeo(true); }
     await poll();
     if (until) maybeSend(true);
     toast(until ? 'Ekipa widzi teraz, gdzie jesteś.' : 'Ekipa już nie widzi, gdzie jesteś.');
@@ -740,7 +793,7 @@ function renderRoute() {
 
 function endpoint(v) {
   const g = S.graph;
-  if (v === 'me') { if (!S.pos) return { error: 'Czekam na Twoją pozycję GPS. Spróbuj za chwilę albo wybierz wyciąg jako start.' }; return { coord: [S.pos.lon, S.pos.lat] }; }
+  if (v === 'me') { if (!S.pos) return { error: S.geoErr || 'Czekam na Twoją pozycję GPS. Spróbuj za chwilę albo wybierz wyciąg jako start.' }; return { coord: [S.pos.lon, S.pos.lat] }; }
   if (v === 'hotel') return { node: g.hotel };
   if (v.startsWith('m:')) {
     const m = S.group?.members.find((x) => x.id === v.slice(2));
