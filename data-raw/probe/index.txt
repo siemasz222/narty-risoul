@@ -1,0 +1,5 @@
+1 200 37742 https://lbm-lumiplan-api.vercel.app/pois?resort=765
+2 200 59552 https://lbm-lumiplan-api.vercel.app/pois?resort=750
+3 200 31 https://lbm-lumiplan-api.vercel.app/lifts?resort=750
+4 200 1541 https://lbm-lumiplan-api.vercel.app/snow?resort=765
+5 200 48430 https://risoul.labellemontagne.com/_astro/fetcher.C0PrInQI.js
