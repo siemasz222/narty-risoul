@@ -1,0 +1,2 @@
+1 200 37742 https://lbm-lumiplan-api.vercel.app/pois?resort=765
+2 200 31 https://lbm-lumiplan-api.vercel.app/lifts?resort=765
