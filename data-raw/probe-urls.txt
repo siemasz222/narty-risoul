@@ -1,4 +1,1 @@
-https://risoul.labellemontagne.com/_astro/pistes.DIOs1uRt.js
-https://risoul.labellemontagne.com/_astro/print-button.DWWkPsCm.js
-https://lbm-lumiplan-api.vercel.app/
-https://lumiplay.link/interactive-map/espace-foret-blanche/fr
+https://risoul.labellemontagne.com/_astro/selectors.BVgkP9cE.js

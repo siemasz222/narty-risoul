@@ -1,4 +1,0 @@
-1 200 129492 https://risoul.labellemontagne.com/_astro/pistes.DIOs1uRt.js
-2 200 443 https://risoul.labellemontagne.com/_astro/print-button.DWWkPsCm.js
-3 200 7444 https://lbm-lumiplan-api.vercel.app/
-4 200 72623 https://lumiplay.link/interactive-map/espace-foret-blanche/fr
