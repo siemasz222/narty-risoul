@@ -60,11 +60,7 @@ export function addSkiLayers(map, ski) {
   map.addLayer({
     id: 'pistes', type: 'line', source: 'ski', filter: ['==', ['get', 'kind'], 'piste'],
     layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: {
-      'line-color': diffColor,
-      'line-width': ['interpolate', ['linear'], ['zoom'], 12, 2.4, 16, 6.5],
-      'line-dasharray': ['case', ['==', ['get', 'diff'], 'freeride'], ['literal', [2, 2]], ['literal', [1, 0]]],
-    },
+    paint: { 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 2.4, 16, 6.5] },
   });
   map.addLayer({
     id: 'lifts-casing', type: 'line', source: 'ski', filter: ['==', ['get', 'kind'], 'lift'],
@@ -72,7 +68,7 @@ export function addSkiLayers(map, ski) {
   });
   map.addLayer({
     id: 'lifts', type: 'line', source: 'ski', filter: ['==', ['get', 'kind'], 'lift'],
-    paint: { 'line-color': '#111', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.4, 16, 3], 'line-dasharray': [3, 1] },
+    paint: { 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.4, 16, 3] },
   });
   // kierunki: zjazdu na trasach (w OSM linia trasy biegnie w dół) i wjazdu na wyciągach (z dołu do góry)
   const arrowLayout = (icon, spacing) => ({
@@ -94,7 +90,7 @@ export function addSkiLayers(map, ski) {
     // napis obok linii trasy, nie na niej (inaczej kolor trasy przebija przez litery)
     layout: { 'symbol-placement': 'line', 'text-field': ['get', 'label'], 'text-size': ['interpolate', ['linear'], ['zoom'], 13.5, 14, 16, 16], 'text-font': ['Noto Sans Bold'],
       'text-offset': [0, -1.05], 'text-max-angle': 35, 'symbol-spacing': 320 },
-    paint: { 'text-color': '#000000', 'text-halo-color': '#ffffff', 'text-halo-width': 2.2 },
+    paint: { 'text-halo-color': '#ffffff', 'text-halo-width': 2.2 },
   });
   map.addLayer({
     id: 'lift-labels', type: 'symbol', source: 'ski', filter: ['==', ['get', 'kind'], 'lift'],
@@ -102,8 +98,9 @@ export function addSkiLayers(map, ski) {
     // nazwy wyciągów większe niż tras: to po nich się orientujemy na stoku
     layout: { 'symbol-placement': 'line', 'text-field': ['get', 'label'], 'text-size': ['interpolate', ['linear'], ['zoom'], 12.5, 15, 15, 17, 17, 19], 'text-font': ['Noto Sans Bold'],
       'text-offset': [0, -1.1], 'text-max-angle': 35, 'symbol-spacing': 360 },
-    paint: { 'text-color': '#000000', 'text-halo-color': '#ffffff', 'text-halo-width': 2.6 },
+    paint: { 'text-halo-color': '#ffffff', 'text-halo-width': 2.6 },
   });
+  paintClosed(map);
 
   // trasa przejazdu: różowa poświata pod spodem, biała obwódka, a środek w kolorze stoku,
   // więc widać, czy jedziesz zieloną, niebieską, czerwoną czy czarną; wyciągi czarne przerywane jak na mapie
@@ -127,11 +124,36 @@ export function addSkiLayers(map, ski) {
     const f = map.queryRenderedFeatures(e.point, { layers: ['pistes', 'lifts'] })[0];
     if (!f) return;
     const p = f.properties;
+    const shut = closedRefs.includes(p.r) ? '<br><span class="pop-closed">❌ zamknięty</span>' : '';
     const html = p.kind === 'lift'
-      ? `<b>${esc(p.name)}</b><br>${esc(liftDesc({ type: p.type, seats: +p.seats || null }))}`
-      : `<b>${esc(p.name || p.ref || 'Trasa')}</b><br>${esc(diffPl(p.diff))}`;
+      ? `<b>${esc(p.name)}</b><br>${esc(liftDesc({ type: p.type, seats: +p.seats || null }))}${shut}`
+      : `<b>${esc(p.name || p.ref || 'Trasa')}</b><br>${esc(diffPl(p.diff))}${shut}`;
     new maplibregl.Popup({ closeButton: false }).setLngLat(e.lngLat).setHTML(html).addTo(map);
   });
+}
+
+// Zamknięte wyciągi i trasy (indeksy odcinków z graph.refs): szare, przerywane, „×” przed nazwą
+let closedRefs = [];
+const CLOSED_GRAY = '#9a99a8';
+export function setClosed(map, refs) {
+  closedRefs = [...refs];
+  if (map?.getLayer('pistes')) paintClosed(map);
+}
+function paintClosed(map) {
+  const shut = ['in', ['get', 'r'], ['literal', closedRefs]];
+  const diffColor = ['match', ['get', 'diff'], ...Object.entries(DIFF_COLOR).flat(), '#7d8590'];
+  const label = ['case', shut, ['concat', '× ', ['get', 'label']], ['get', 'label']];
+  map.setPaintProperty('pistes', 'line-color', ['case', shut, CLOSED_GRAY, diffColor]);
+  map.setPaintProperty('pistes', 'line-dasharray', ['case', shut, ['literal', [1.2, 1.4]], ['==', ['get', 'diff'], 'freeride'], ['literal', [2, 2]], ['literal', [1, 0]]]);
+  map.setPaintProperty('lifts', 'line-color', ['case', shut, CLOSED_GRAY, '#111111']);
+  map.setPaintProperty('lifts', 'line-dasharray', ['case', shut, ['literal', [1, 2]], ['literal', [3, 1]]]);
+  // strzałki kierunku tylko na czynnych
+  map.setPaintProperty('piste-arrows', 'icon-opacity', ['case', shut, 0, 1]);
+  map.setPaintProperty('lift-arrows', 'icon-opacity', ['case', shut, 0, 1]);
+  for (const id of ['piste-labels', 'lift-labels']) {
+    map.setLayoutProperty(id, 'text-field', label);
+    map.setPaintProperty(id, 'text-color', ['case', shut, '#c4161c', '#000000']);
+  }
 }
 
 // Tryb „wskaż cel na mapie”

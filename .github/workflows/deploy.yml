@@ -59,3 +59,21 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # Numer wersji: po wgraniu zmian z main zakłada tag v1.1, v1.2… (wersja z package.json),
+  # żeby można było wrócić do dowolnej wcześniejszej wersji. Istniejącego tagu nie rusza.
+  tag:
+    needs: deploy
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          V="v$(node -p "require('./package.json').version.replace(/\\.0$/, '')")"
+          if git ls-remote --exit-code --tags origin "refs/tags/$V" >/dev/null; then
+            echo "Tag $V już jest – bez zmian"
+          else
+            git tag "$V" && git push origin "$V" && echo "Nowa wersja: $V"
+          fi

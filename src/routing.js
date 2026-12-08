@@ -49,7 +49,6 @@ export class Router {
     }
     if (kind === 1) {
       const r = this.g.refs[ref];
-      if (o.closed?.has(r.name)) return Infinity;
       let s = liftSecs + (o.wait ?? 120);
       if (o.noDrag && DRAG.has(r.type)) s *= 6;
       return s;
@@ -61,6 +60,8 @@ export class Router {
   }
 
   // from/to: {node} albo {coord:[lon,lat]}
+  // o.closedRefs: zbiór zamkniętych odcinków. Omijamy je (kara 2 h za odcinek), a gdy nie ma
+  // innej drogi, trasa przez nie zostaje i wynik ma listę closedUsed do ostrzeżenia.
   route(from, to, o = {}) {
     const n = this.g.nodes.length;
     const S = n, T = n + 1; // węzły wirtualne
@@ -99,7 +100,9 @@ export class Router {
           const e = this.g.edges[ei];
           const c = this.edgeCost(e, o);
           if (!Number.isFinite(c)) continue;
-          if (d + c < dists[e[1]]) { dists[e[1]] = d + c; prev[e[1]] = u; prevEdge[e[1]] = { e, c }; push([d + c, e[1]]); }
+          // wjazd na zamknięty odcinek: kara 2 h (raz na wjazd, nie za każdy kawałek), a jazda nim liczy się 4×
+          const cs = o.closedRefs?.has(e[4]) ? c * 4 + (prevEdge[u]?.e[4] === e[4] ? 0 : CLOSED_PENALTY) : c;
+          if (d + cs < dists[e[1]]) { dists[e[1]] = d + cs; prev[e[1]] = u; prevEdge[e[1]] = { e, c }; push([d + cs, e[1]]); }
         }
       }
       for (const [v, c, len] of extraOut.get(u) || []) {
@@ -111,10 +114,14 @@ export class Router {
     const path = [];
     for (let v = goal; v !== start; v = prev[v]) path.push(prevEdge[v]);
     path.reverse();
-    return this.describe(path, from, to);
+    const res = this.describe(path, from, to, o);
+    const used = new Set();
+    for (const { e } of path) if (e[4] >= 0 && o.closedRefs?.has(e[4])) used.add(this.g.refs[e[4]].name || 'trasa bez nazwy');
+    res.closedUsed = [...used];
+    return res;
   }
 
-  describe(path, from, to) {
+  describe(path, from, to, o = {}) {
     const steps = [];
     const coords = [];
     const segs = []; // kawałki do rysowania: 'ski' | 'lift' | 'walk', współrzędne w kierunku jazdy
@@ -167,20 +174,23 @@ export class Router {
         if (s.hotel === 'out') return { icon: 'walk', text: `Z narciarni na trasę ${this.g.hotelPiste || ''}`.trim(), sub: `${fmtDist(s.len)} · ok. ${fmtMin(s.secs)}` };
         if (s.hotel === 'in') return { icon: 'walk', text: 'Do narciarni hotelu', sub: `${fmtDist(s.len)} · ok. ${fmtMin(s.secs)}` };
         const r = s.ref >= 0 ? this.g.refs[s.ref] : null;
-        if (s.kind === 1) return { icon: 'lift', text: `Wjedź: ${r.name}`, sub: `${liftDesc(r)} · ok. ${fmtMin(s.secs)} z kolejką` };
+        const shut = o.closedRefs?.has(s.ref) ? '❌ ZAMKNIĘTY · ' : '';
+        if (s.kind === 1) return { icon: 'lift', text: `Wjedź: ${r.name}`, sub: `${shut}${liftDesc(r)} · ok. ${fmtMin(s.secs)} z kolejką`, warn: Boolean(shut) };
         if (s.kind === 0) {
           const nm = r.name || r.ref ? `trasą ${r.name || r.ref}` : 'trasą';
-          return { icon: 'ski', diff: r.diff, text: `Zjedź ${nm}`, sub: `${DIFF_PL[r.diff] || ''} · ${fmtDist(s.len)} · ok. ${fmtMin(s.secs)}` };
+          return { icon: 'ski', diff: r.diff, text: `Zjedź ${nm}`, sub: `${shut}${DIFF_PL[r.diff] || ''} · ${fmtDist(s.len)} · ok. ${fmtMin(s.secs)}`, warn: Boolean(shut) };
         }
-        if (s.kind === 3) return { icon: 'up', text: `Podejdź pod górę${r?.name ? ` (${r.name})` : ''}`, sub: `${fmtDist(s.len)} · ok. ${fmtMin(s.secs)}`, warn: true };
+        if (s.kind === 3) return { icon: 'up', text: `Podejdź pod górę${r?.name ? ` (${r.name})` : ''}`, sub: `${shut}${fmtDist(s.len)} · ok. ${fmtMin(s.secs)}`, warn: true };
         return { icon: 'walk', text: 'Przejdź / podjedź', sub: `${fmtDist(s.len)} · ok. ${fmtMin(s.secs)}` };
       });
     const dedup = coords.filter((c, i) => i === 0 || c !== coords[i - 1]);
     const liftNames = steps.filter((s) => s.kind === 1).map((s) => this.g.refs[s.ref].name);
-    const liftList = steps.filter((s) => s.kind === 1).map((s) => ({ name: this.g.refs[s.ref].name, desc: liftDesc(this.g.refs[s.ref]) }));
+    const liftList = steps.filter((s) => s.kind === 1).map((s) => ({ name: this.g.refs[s.ref].name, desc: liftDesc(this.g.refs[s.ref]), closed: Boolean(o.closedRefs?.has(s.ref)) }));
     return { secs: total, steps: text, coords: dedup, segs, boards, lifts: liftNames.length, liftNames, liftList };
   }
 }
+
+const CLOSED_PENALTY = 7200;
 
 const TYPE_PL = {
   cable_car: 'kolej linowa', gondola: 'gondola', mixed_lift: 'kolej mieszana', chair_lift: 'krzesełko',

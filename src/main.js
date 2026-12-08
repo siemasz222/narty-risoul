@@ -2,7 +2,8 @@ import '@fontsource-variable/nunito';
 import './style.css';
 import { registerSW } from 'virtual:pwa-register';
 import { rpc, token, setToken, configured, syncTokenCookie } from './api.js';
-import { createMap, addSkiLayers, setRoute, setPicking, setPickMark, Markers, downloadOffline, esc } from './map.js';
+import { createMap, addSkiLayers, setRoute, setPicking, setPickMark, setClosed, Markers, downloadOffline, esc } from './map.js';
+import { LUMI_API, RESORTS, parsePois, matchStatus } from './lumi.js';
 import { Router, typePl } from './routing.js';
 import { describePlace, ago, hhmm, fmtMin, dist, DIFF_COLOR, personColor } from './geo.js';
 import { loadWeather, wmo, snowSum, hourIndex } from './weather.js';
@@ -15,6 +16,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const S = {
   graph: null, ski: null, router: null, map: null, markers: null,
   me: null, group: null, pos: null, weather: null, status: null,
+  lumi: JSON.parse(localStorage.getItem('lumi') || 'null'), closed: null, liftsOpen: false,
   tab: 'map', lastSent: 0, lastSentPos: null, watchId: null, route: null, stepsOpen: false,
   routeForm: { from: 'me', to: 'hotel', level: 'srednio', avoid: 'none', noDrag: false },
 };
@@ -239,10 +241,11 @@ async function startApp() {
     goRoute({ from: 'me', to: 'm:' + id });
   });
   S.map.on('click', (e) => { if (S.picking) pickAt([e.lngLat.lng, e.lngLat.lat]); });
-  if (import.meta.env.DEV) window.__S = S; // podgląd stanu przy testach lokalnych
+  if (import.meta.env.DEV || localStorage.getItem('sdt-debug')) window.__S = S; // podgląd stanu przy testach
   const [graph, ski] = await Promise.all([fetchJson('data/graph.json'), fetchJson('data/ski.geojson')]);
   S.graph = graph; S.ski = ski;
   if (graph) S.router = new Router(graph);
+  applyClosed();
   const onLoad = () => { if (ski) addSkiLayers(S.map, ski); if (S.route) setRoute(S.map, S.route, { fit: false }); };
   if (S.map.loaded()) onLoad(); else S.map.once('load', onLoad);
   $('#btn-locate').onclick = () => { startGeo(true); if (S.pos) S.map.flyTo({ center: [S.pos.lon, S.pos.lat], zoom: 15 }); };
@@ -340,13 +343,36 @@ function showTab(t) {
 
 // ---------------- śnieg i pogoda ----------------
 async function refreshCond() {
-  const [w, st] = await Promise.all([loadWeather(), fetchJson('data/status.json')]);
+  const [w, st, lumi] = await Promise.all([loadWeather(), fetchJson('data/status.json'), fetchLumi()]);
   if (w) S.weather = w;
   S.weatherFailed = !w && !S.weather;
   if (st) { S.status = st; localStorage.setItem('status', JSON.stringify(st)); }
   else S.status = S.status || JSON.parse(localStorage.getItem('status') || 'null');
+  // stan wyciągów: prosto z ośrodka, a gdy się nie da – kopia z serwera aplikacji (status.json) lub z telefonu
+  const best = [lumi, S.status?.lumi, S.lumi].filter((x) => x?.items?.length).sort((a, b) => (b.fetched > a.fetched ? 1 : -1))[0];
+  if (best && best !== S.lumi) { S.lumi = best; localStorage.setItem('lumi', JSON.stringify(best)); }
+  applyClosed();
   if (S.tab === 'cond') { const sc = $('#view').scrollTop; renderCond(); $('#view').scrollTop = sc; } // bez skoku na górę
 }
+
+// Stan każdego wyciągu i trasy z systemu ośrodka (Risoul i Vars), co 15 minut razem z pogodą
+async function fetchLumi() {
+  try {
+    const parts = await Promise.all(Object.entries(RESORTS).map(async ([rs, id]) => {
+      const r = await fetch(LUMI_API + id, { signal: AbortSignal.timeout(10000) });
+      if (!r.ok) throw new Error(r.status);
+      return parsePois(await r.json(), rs);
+    }));
+    const items = parts.flat();
+    return items.length ? { fetched: new Date().toISOString(), items } : null;
+  } catch { return null; }
+}
+function applyClosed() {
+  if (!S.graph || !S.lumi?.items) return;
+  S.closed = matchStatus(S.graph, S.lumi.items);
+  setClosed(S.map, S.closed.closed);
+}
+const isShut = (lift) => Boolean(S.closed?.closed.has(lift.ref));
 
 // Krótki, wesoły tekst o śniegu
 function snowSlogan(top, fresh, next) {
@@ -382,7 +408,7 @@ function renderCond() {
 
   const bar = (o, label) => o ? `<div class="meter"><div class="mtop"><b>${o.open}<small>/${o.total}</small></b><span>${label}</span></div>
       <div class="track"><i style="width:${Math.round((o.open / o.total) * 100)}%"></i></div></div>` : '';
-  const status = st?.ok ? `<div class="card status">
+  const status = S.closed ? liftStatusHtml(bar) : st?.ok ? `<div class="card status">
       ${bar(st.lifts, 'wyciągów otwartych')}${bar(st.pistes, 'tras otwartych')}
       ${st.byColor ? `<div class="colors">${st.byColor.map((c) => `<span><i style="background:${DIFF_COLOR[c.diff]}"></i>${c.open}/${c.total}</span>`).join('')}</div>` : ''}
       <p class="muted">Stan z ${new Date(st.fetched).toLocaleString('pl-PL', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' })}</p>
@@ -429,7 +455,33 @@ function renderCond() {
       <div id="cams" class="cams" ${S.camsOpen ? '' : 'hidden'}>${WEBCAMS.map((c) => `<a href="${c.url}" target="_blank" rel="noopener">${esc(c.name)} <span>↗</span></a>`).join('')}</div>
       <p class="foot">Śnieg: ${snow ? 'pomiar ośrodka (skipass.com)' : 'model Open-Meteo'}. Prognoza: Open-Meteo.com (CC BY 4.0). Mapa: © OpenStreetMap contributors, OpenFreeMap.</p>
     </div>`;
+  if ($('#lifts-btn')) $('#lifts-btn').onclick = () => { const c = $('#lifts-list'); c.hidden = !c.hidden; S.liftsOpen = !c.hidden; $('#lifts-btn span').textContent = c.hidden ? '▾' : '▴'; };
   $('#cams-btn').onclick = () => { const c = $('#cams'); c.hidden = !c.hidden; S.camsOpen = !c.hidden; $('#cams-btn span').textContent = `${WEBCAMS.length} ${c.hidden ? '▾' : '▴'}`; };
+}
+
+// Karta „Wyciągi i trasy dziś”: liczniki, godzina aktualizacji i rozwijana lista ze znaczkiem „zamknięty”
+const DIFF_ORDER = ['novice', 'easy', 'intermediate', 'advanced'];
+function liftStatusHtml(bar) {
+  const { list, running, updated } = S.closed;
+  const shut = (i) => i.closed || !running[i.rs];
+  const count = (k) => { const l = list.filter((i) => i.k === k); return l.length ? { open: l.filter((i) => !shut(i)).length, total: l.length } : null; };
+  const byColor = DIFF_ORDER.map((d) => { const l = list.filter((i) => i.k === 'p' && i.diff === d); return { diff: d, open: l.filter((i) => !shut(i)).length, total: l.length }; }).filter((c) => c.total);
+  const fmt = (iso) => new Date(iso).toLocaleString('pl-PL', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' });
+  const old = Date.now() - new Date(S.lumi.fetched).getTime() > 3 * 3600 * 1000;
+  const row = (i) => `<li class="${shut(i) ? 'shut' : ''}"><i class="${i.k === 'l' ? 'lift' : ''}" ${i.k === 'p' ? `style="background:${DIFF_COLOR[i.diff] || DIFF_COLOR.unknown}"` : ''}></i><span>${esc(i.name)}</span>${shut(i) ? '<em class="closed-badge">zamknięty</em>' : ''}</li>`;
+  const sorted = (rs, k) => list.filter((i) => i.rs === rs && i.k === k)
+    .sort((a, b) => shut(a) - shut(b) || (k === 'p' ? DIFF_ORDER.indexOf(a.diff) - DIFF_ORDER.indexOf(b.diff) : 0) || a.name.localeCompare(b.name, 'fr'));
+  const resort = (rs, name) => `<h4>${name}</h4>${running[rs] ? '' : '<p class="muted">Dziś żaden wyciąg tu nie kursuje.</p>'}
+    <b class="sub">🚡 Wyciągi</b><ul class="stlist">${sorted(rs, 'l').map(row).join('')}</ul>
+    <b class="sub">⛷️ Trasy</b><ul class="stlist">${sorted(rs, 'p').map(row).join('')}</ul>`;
+  return `<div class="card status">
+      ${bar(count('l'), 'wyciągów czynnych')}${bar(count('p'), 'tras czynnych')}
+      <div class="colors">${byColor.map((c) => `<span><i style="background:${DIFF_COLOR[c.diff]}"></i>${c.open}/${c.total}</span>`).join('')}</div>
+      <p class="muted">Risoul i Vars, dane ośrodka. Sprawdzono ${fmt(S.lumi.fetched)}${updated ? `, ostatnia zmiana w ośrodku ${fmt(updated)}` : ''}.</p>
+      ${old ? `<p class="warn">Brak świeżych danych (ostatnio ${ago(S.lumi.fetched)}). Stan mógł się zmienić.</p>` : ''}
+      <button class="toggle inner" id="lifts-btn">Lista wyciągów i tras <span>${S.liftsOpen ? '▴' : '▾'}</span></button>
+      <div id="lifts-list" ${S.liftsOpen ? '' : 'hidden'}>${resort('R', 'Risoul')}${resort('V', 'Vars')}</div>
+    </div>`;
 }
 
 // ---------------- ekipa ----------------
@@ -470,7 +522,7 @@ function renderGroup(soft) {
       <details class="small" id="g-nick"><summary>Zmień swoją ksywę</summary>
         <div class="card"><label>Ksywa<input id="nick" value="${esc(g.me.nick)}" maxlength="24"></label><button id="nick-save" class="primary">Zapisz</button></div>
       </details>
-      <p class="foot">${APP} · wersja ${__BUILD__}</p>
+      <p class="foot">${APP} · wersja ${__VERSION__} <small>(${__BUILD__})</small></p>
     </div>`;
   if (soft) {
     openIds.forEach((id) => { const d = v.querySelector('#' + id); if (d) d.open = true; });
@@ -539,10 +591,11 @@ async function setSharing(mode) {
   } catch (e) { toast(e.message); }
 }
 
+// zamknięte wyciągi na końcu listy, z dopiskiem
 function liftOptions(prefix, selected) {
   if (!S.graph) return '';
-  return [...S.graph.lifts].sort((a, b) => a.name.localeCompare(b.name, 'fr'))
-    .map((l) => { const v = prefix + S.graph.lifts.indexOf(l); return `<option value="${v}" ${selected === v ? 'selected' : ''}>${esc(l.name)} (${liftKind(l)})</option>`; }).join('');
+  return [...S.graph.lifts].sort((a, b) => isShut(a) - isShut(b) || a.name.localeCompare(b.name, 'fr'))
+    .map((l) => { const v = prefix + S.graph.lifts.indexOf(l); return `<option value="${v}" ${selected === v ? 'selected' : ''}>${esc(l.name)} (${liftKind(l)})${isShut(l) ? ' ❌ zamknięty' : ''}</option>`; }).join('');
 }
 const liftKind = (l) => (l.type === 'chair_lift' ? 'kanapa' : typePl(l.type)) + (l.seats > 1 ? ` ${l.seats}-os.` : '');
 
@@ -725,7 +778,7 @@ function computeRoute() {
   const f = S.routeForm;
   if (f.from === 'me' && !S.pos) startGeo(true);
   const a = endpoint(f.from), b = endpoint(f.to);
-  const res = a.error || b.error ? { error: a.error || b.error } : S.router.route(a, b, f);
+  const res = a.error || b.error ? { error: a.error || b.error } : S.router.route(a, b, { ...f, closedRefs: S.closed?.closed });
   if (res.error) {
     if (S.tab !== 'route') showTab('route');
     const e = $('#r-err'); if (e) e.textContent = res.error;
@@ -736,6 +789,7 @@ function computeRoute() {
   res.from = fromName(f.from);
   if (a.snap > 30) toast(`Start poza trasą – zaczynam od najbliższego punktu na trasie (${Math.round(a.snap)} m od wskazanego miejsca).`, 4500);
   else if (b.snap > 30) toast(`Cel poza trasą – prowadzę do najbliższego punktu na trasie (${Math.round(b.snap)} m od celu).`, 4500);
+  if (res.closedUsed?.length) toast(`Uwaga: nie ma drogi bez zamkniętych odcinków (${res.closedUsed.join(', ')}).`, 6000);
   S.route = res; S.stepsOpen = false;
   showTab('map');
   // trasa ma się zmieścić nad panelem z czasem i pasek zakładek
@@ -763,11 +817,12 @@ function renderSheet() {
       <div class="sh-eta"><b>${fmtMin(r.secs)}</b><span>${r.from ? `z: <b>${esc(r.from)}</b> · ` : ''}do: <b>${esc(r.dest)}</b> · na miejscu ok. ${arrive}</span></div>
       <button id="r-close" class="round" title="Zamknij trasę">✕</button>
     </div>
-    <div class="chain">${r.liftList.length ? r.liftList.map((l, i) => `<span class="lchip"><i>${i + 1}</i><b>${esc(l.name)}</b><small>${esc(l.desc)}</small></span>`).join('<span class="arr">→</span>') : '<span class="lchip"><b>Bez wyciągów – tylko zjazd</b></span>'}</div>
+    ${r.closedUsed?.length ? `<p class="warn closed-warn">⚠️ Nie ma drogi omijającej zamknięte: <b>${r.closedUsed.map(esc).join(', ')}</b>. Sprawdź na miejscu, czy da się przejechać.</p>` : ''}
+    <div class="chain">${r.liftList.length ? r.liftList.map((l, i) => `<span class="lchip ${l.closed ? 'shut' : ''}"><i>${i + 1}</i><b>${esc(l.name)}</b><small>${l.closed ? '❌ zamknięty' : esc(l.desc)}</small></span>`).join('<span class="arr">→</span>') : '<span class="lchip"><b>Bez wyciągów – tylko zjazd</b></span>'}</div>
     <button class="toggle" id="r-steps">Kroki trasy (${r.steps.length}) <span>${S.stepsOpen ? '▴' : '▾'}</span></button>
     <div class="steps-wrap" ${S.stepsOpen ? '' : 'hidden'}>
       <ol class="steps">${r.steps.map((s) => `<li class="${s.icon} ${s.warn ? 'w' : ''}" ${s.diff ? `style="border-left-color:${DIFF_COLOR[s.diff]}"` : ''}><span>${icon[s.icon]}</span><div><b ${s.diff ? `style="color:${DIFF_COLOR[s.diff]}"` : ''}>${esc(s.text)}</b><small>${esc(s.sub)}</small></div></li>`).join('')}</ol>
-      <p class="muted">Czas to szacunek: zależy od kolejek i otwartych wyciągów.</p>
+      <p class="muted">Czas to szacunek: zależy od kolejek. ${S.closed ? 'Trasa omija zamknięte wyciągi i trasy.' : ''}</p>
     </div>`;
   $('#r-close').onclick = clearRoute;
   $('#r-steps').onclick = () => { S.stepsOpen = !S.stepsOpen; renderSheet(); };

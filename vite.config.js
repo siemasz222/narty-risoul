@@ -1,9 +1,13 @@
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import pkg from './package.json' with { type: 'json' };
+
+// numer wersji z package.json: 1.1.0 → „1.1” (przy każdym wgraniu na stronę dostaje tag v1.1 w repo)
+const VERSION = pkg.version.replace(/\.0$/, '');
 
 export default defineConfig({
   base: './',
-  define: { __BUILD__: JSON.stringify(new Date().toISOString().slice(0, 16).replace('T', ' ')) },
+  define: { __VERSION__: JSON.stringify(VERSION), __BUILD__: JSON.stringify(new Date().toISOString().slice(0, 16).replace('T', ' ')) },
   build: { chunkSizeWarningLimit: 1500 },
   plugins: [
     VitePWA({

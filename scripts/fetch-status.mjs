@@ -1,6 +1,7 @@
 // Pobiera liczbę otwartych tras i wyciągów ze strony risoul.com ("En direct").
 // Wynik: public/data/status.json. Gdy strona się zmieni, zapisuje ok:false i aplikacja pokaże link.
 import { writeFile, mkdir } from 'node:fs/promises';
+import { LUMI_API, RESORTS, parsePois } from '../src/lumi.js';
 
 const URL_ = 'https://www.risoul.com/en-direct.html';
 const SNOW_URL = 'https://www.skipass.com/neige/risoul.html';
@@ -75,6 +76,17 @@ try {
 } catch (e) {
   out.snowError = String(e.message || e);
 }
+// Stan każdego wyciągu i trasy (Risoul + Vars) z systemu ośrodka. Aplikacja pobiera go sama co 15 min;
+// ta kopia przydaje się, gdy telefon nie może się połączyć z ośrodkiem.
+try {
+  const items = [];
+  for (const [rs, id] of Object.entries(RESORTS)) {
+    items.push(...parsePois(JSON.parse(await getText(LUMI_API + id)), rs));
+  }
+  if (items.length) out.lumi = { fetched: new Date().toISOString(), items };
+} catch (e) {
+  out.lumiError = String(e.message || e);
+}
 await mkdir('public/data', { recursive: true });
 await writeFile('public/data/status.json', JSON.stringify(out));
-console.log(JSON.stringify(out));
+console.log(JSON.stringify({ ...out, lumi: out.lumi && `${out.lumi.items.length} pozycji` }));
