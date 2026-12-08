@@ -16,7 +16,7 @@ jobs:
           while read -r u; do
             [ -z "$u" ] && continue
             i=$((i+1))
-            curl -sL -m 30 -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36' -H 'accept-language: fr' -o "data-raw/probe/$i.html" -w "$i %{http_code} %{size_download} $u\n" "$u" >> data-raw/probe/index.txt || echo "$i FAIL $u" >> data-raw/probe/index.txt
+            curl -sL -m 30 -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36' -H 'accept-language: fr' -H 'Origin: https://siemasz222.github.io' -D "data-raw/probe/$i.h" -o "data-raw/probe/$i.html" -w "$i %{http_code} %{size_download} $u\n" "$u" >> data-raw/probe/index.txt || echo "$i FAIL $u" >> data-raw/probe/index.txt
           done < data-raw/probe-urls.txt
           cat data-raw/probe/index.txt
       - run: |
