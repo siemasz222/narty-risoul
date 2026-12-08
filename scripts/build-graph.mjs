@@ -63,7 +63,7 @@ for (const p of pistes) {
   const name = p.t['piste:name'] || p.t.name || '';
   const ref = p.t['piste:ref'] || p.t.ref || '';
   p.refIdx = refs.push({ k: 'p', name, ref, diff }) - 1;
-  features.push({ type: 'Feature', properties: { kind: 'piste', name, ref, diff, label: name || ref }, geometry: { type: 'LineString', coordinates: p.coords } });
+  features.push({ type: 'Feature', properties: { kind: 'piste', r: p.refIdx, name, ref, diff, label: name || ref }, geometry: { type: 'LineString', coordinates: p.coords } });
 }
 for (const l of lifts) {
   const type = l.t.aerialway;
@@ -71,7 +71,7 @@ for (const l of lifts) {
   const seats = parseInt(l.t['aerialway:occupancy'], 10) || null;
   l.refIdx = refs.push({ k: 'l', name, ref: l.t.ref || '', type, seats }) - 1;
   const label = seats > 1 ? `${name} · ${seats} os.` : name;
-  features.push({ type: 'Feature', properties: { kind: 'lift', name, type, seats, typePl: LIFT_NAMES_PL[type] || type, label }, geometry: { type: 'LineString', coordinates: l.coords } });
+  features.push({ type: 'Feature', properties: { kind: 'lift', r: l.refIdx, name, type, seats, typePl: LIFT_NAMES_PL[type] || type, label }, geometry: { type: 'LineString', coordinates: l.coords } });
 }
 
 // ---------- Graf ----------
@@ -182,6 +182,24 @@ const [entry, entryD] = hp[0];
 addEdge(hotel, entry, entryD, 2, -1); // wyjście z narciarni na trasę
 addEdge(entry, hotel, entryD, 2, -1); // zjazd trasą pod hotel
 console.log(`hotel: wejście na ${HOTEL_PISTE} ${Math.round(entryD)} m od hotelu`);
+
+// Ośrodek każdego odcinka (R = Risoul, V = Vars): po najbliższym wyciągu z numerem R.. / V..
+// Potrzebne do stanu tras: ta sama nazwa (np. Marmottes, Col Sans Nom) bywa w obu ośrodkach.
+const coded = [];
+for (const l of lifts) {
+  const m = /\b([RV])\d{1,2}\b/.exec(refs[l.refIdx].name);
+  if (m) for (const c of [l.coords[0], l.coords[l.coords.length - 1]]) coded.push([c, m[1]]);
+}
+const near1 = (c, rs) => Math.min(...coded.filter(([, r]) => r === rs).map(([x]) => dist(c, x)));
+for (const p of [...pistes, ...lifts]) {
+  const m = /\b([RV])\d{1,2}\b/.exec(refs[p.refIdx].name);
+  const c = p.coords[Math.floor(p.coords.length / 2)];
+  const dR = near1(c, 'R'), dV = near1(c, 'V');
+  // dalej niż 3 km od wyciągów Risoul/Vars: inny ośrodek
+  refs[p.refIdx].rs = p.t.aerialway && m ? m[1] : Math.min(dR, dV) > 3000 ? '' : dR < dV ? 'R' : 'V';
+  // przy granicy ośrodków (oba bliżej niż 1,5 km) trasa może należeć do drugiego
+  if (!p.t.aerialway && Math.max(dR, dV) < 1500) refs[p.refIdx].border = 1;
+}
 
 await mkdir('public/data', { recursive: true });
 await writeFile('public/data/ski.geojson', JSON.stringify({ type: 'FeatureCollection', features }));
