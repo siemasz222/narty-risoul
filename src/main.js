@@ -20,6 +20,7 @@ const S = {
   lumi: JSON.parse(localStorage.getItem('lumi') || 'null'), closed: null, liftsOpen: false,
   tab: 'map', geoErr: null, lastSent: 0, lastSentPos: null, watchId: null, route: null, stepsOpen: false, sheetMin: false,
   routeForm: { from: 'me', to: 'hotel', level: 'srednio', avoid: 'none', noDrag: false },
+  barsOpen: { from: false, to: false }, // zwijane listy barów w zakładce Trasa
 };
 
 // ---------------- ikony ----------------
@@ -766,17 +767,19 @@ function renderRoute() {
         <label>Skąd<select id="r-from"><option value="me">📍 Moja pozycja (GPS)</option><option value="hotel">🏨 Hotel MMV Le Silvana</option>
           <option value="__pickfrom">🎯 Wskaż start na mapie…</option>
           ${S.pickFrom ? '<option value="pickfrom">📍 Start wskazany na mapie (A)</option>' : ''}
-          <optgroup label="🍴 Bary i restauracje">${barOptions()}</optgroup>
+          ${barOption(f.from)}
           <optgroup label="Górna stacja wyciągu">${liftOptions('top:', f.from)}</optgroup>
           <optgroup label="Dolna stacja wyciągu">${liftOptions('bot:', f.from)}</optgroup></select></label>
+        ${barPicker('from')}
         <label>Dokąd<select id="r-to">
           <option value="hotel">🏨 Hotel MMV Le Silvana</option>
           <option value="__pick">🎯 Pokaż na mapie…</option>
           ${S.pick ? '<option value="pick">📍 Miejsce wskazane na mapie</option>' : ''}
           ${people.length ? `<optgroup label="Do znajomego">${people.map((m) => `<option value="m:${m.id}">👤 ${esc(m.nick)}</option>`).join('')}</optgroup>` : ''}
-          <optgroup label="🍴 Bary i restauracje">${barOptions()}</optgroup>
+          ${barOption(f.to)}
           <optgroup label="Dolna stacja wyciągu">${liftOptions('bot:', f.to)}</optgroup>
         </select></label>
+        ${barPicker('to')}
         <details class="opts" ${f.level !== 'srednio' || f.avoid !== 'none' || f.noDrag ? 'open' : ''}><summary>Opcje: tempo, trudność tras, orczyki</summary>
           <div class="row2">
             <label>Tempo<select id="r-level"><option value="wolno">Spokojnie</option><option value="srednio">Średnio</option><option value="szybko">Szybko</option></select></label>
@@ -790,6 +793,15 @@ function renderRoute() {
     </div>`;
   $('#r-from').value = f.from; $('#r-to').value = f.to; $('#r-level').value = f.level; $('#r-avoid').value = f.avoid;
   const readForm = () => Object.assign(f, { from: $('#r-from').value, to: $('#r-to').value, level: $('#r-level').value, avoid: $('#r-avoid').value, noDrag: $('#r-drag').checked });
+  v.querySelectorAll('.barpick').forEach((d) => {
+    d.ontoggle = () => { S.barsOpen[d.dataset.for] = d.open; };
+    d.querySelectorAll('[data-pickbar]').forEach((b) => (b.onclick = () => {
+      readForm();
+      f[d.dataset.for] = 'bar:' + b.dataset.pickbar;
+      S.barsOpen[d.dataset.for] = false; // wybrany: lista się zwija, bar widać w polu wyżej
+      renderRoute();
+    }));
+  });
   $('#r-go').onclick = () => {
     readForm();
     if (f.from === '__pickfrom') { f.from = 'me'; startPick('from'); return; }
@@ -803,7 +815,12 @@ function renderRoute() {
   v.querySelectorAll('[data-to]').forEach((b) => (b.onclick = () => { readForm(); Object.assign(f, { from: 'me', to: b.dataset.to }); computeRoute(); }));
 }
 
-const barOptions = () => BARS.map((b) => `<option value="bar:${b.n}">${b.n}. ${esc(b.name)}</option>`).join('');
+// Bary: na liście tylko wybrany bar, a cała lista w zwijanym panelu pod polem (rzadziej używana)
+const barOption = (v) => { const b = v?.startsWith('bar:') && barByN(v.slice(4)); return b ? `<option value="bar:${b.n}">🍴 ${b.n}. ${esc(b.name)}</option>` : ''; };
+const barPicker = (which) => `<details class="barpick" data-for="${which}" ${S.barsOpen[which] ? 'open' : ''}>
+    <summary><span class="bar-ico">🍴</span>Bary</summary>
+    <div class="bar-grid">${BARS.map((b) => `<button type="button" data-pickbar="${b.n}" class="${S.routeForm[which] === 'bar:' + b.n ? 'on' : ''}"><i>${b.n}</i>${esc(b.name)}</button>`).join('')}</div>
+  </details>`;
 
 function endpoint(v) {
   const g = S.graph;
@@ -943,6 +960,8 @@ function swipe(el) {
 function startPick(what = 'to', ab = false) {
   if (!S.router) return;
   S.picking = true; S.pickFor = what; S.pickAB = ab;
+  // nowa trasa A→B: poprzednia znika od razu, nie dopiero po wskazaniu punktu
+  if (ab && what === 'from' && S.route) { S.route = null; S.stepsOpen = false; setRoute(S.map, null); }
   showTab('map');
   setPicking(S.map, true);
   $('#pickbar span').textContent = what === 'from'
