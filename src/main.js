@@ -102,7 +102,7 @@ function toast(msg, ms = 3500) {
   clearTimeout(toast.h); toast.h = setTimeout(() => (t.hidden = true), ms);
 }
 
-const hero = (title, sub, extra = '') => `<header class="hero"><div class="hero-in"><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}${extra}</div>${MOUNTAINS}</header>`;
+const hero = (title, sub, extra = '') => `<header class="hero"><div class="hero-in"><img class="hero-logo" src="icons/logo-sdt.png" alt="SDT"><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}${extra}</div>${MOUNTAINS}</header>`;
 
 // ---------------- dołączanie ----------------
 function renderGate(kind) {
@@ -894,8 +894,9 @@ function renderSheet() {
     <div class="steps-wrap" ${S.stepsOpen ? '' : 'hidden'}>
       <ol class="steps">${r.steps.map((s) => `<li class="${s.icon} ${s.warn ? 'w' : ''}" ${s.diff ? `style="border-left-color:${DIFF_COLOR[s.diff]}"` : ''}><span>${icon[s.icon]}</span><div><b ${s.diff ? `style="color:${DIFF_COLOR[s.diff]}"` : ''}>${esc(s.text)}</b><small>${esc(s.sub)}</small></div></li>`).join('')}</ol>
       <p class="muted">Czas to szacunek: zależy od kolejek. ${S.closed ? 'Trasa omija zamknięte wyciągi i trasy.' : ''}</p>
+      ${S.stepsOpen ? '<button id="r-clear" class="link-danger">Usuń trasę z mapy</button>' : ''}
     </div>
-    <button id="r-clear" class="link-danger">Usuń trasę z mapy</button>`;
+    ${S.stepsOpen ? '' : '<button id="r-clear" class="link-danger">Usuń trasę z mapy</button>'}`;
   $('#r-min').onclick = () => setSheet(true);
   sh.querySelector('.grab').onclick = () => setSheet(true);
   $('#r-steps').onclick = () => { S.stepsOpen = !S.stepsOpen; renderSheet(); };
