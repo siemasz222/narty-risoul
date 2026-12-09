@@ -136,7 +136,8 @@ export function addSkiLayers(map, ski) {
 // Bary i restauracje: pomarańczowe kółka z numerem i krótką nazwą. Stuknięcie: dymek z „Prowadź tutaj”.
 // Nazwy chowają się przy dużym oddaleniu, numery zostają.
 export class Bars {
-  constructor(map, onRoute) {
+  // onPick(n): stuknięcie baru w trybie wskazywania punktu (A / B / cel) – bar staje się tym punktem
+  constructor(map, onRoute, { isPicking, onPick } = {}) {
     this.map = map;
     this.markers = BARS.map((b) => {
       const el = document.createElement('div');
@@ -152,6 +153,7 @@ export class Bars {
       // własna obsługa stuknięcia: bez przepuszczania do mapy (opis trasy pod spodem, wskazywanie celu)
       el.addEventListener('click', (ev) => {
         ev.stopPropagation();
+        if (isPicking?.()) { popup.remove(); onPick?.(b.n); return; }
         if (popup.isOpen()) popup.remove(); else popup.setLngLat([b.lon, b.lat]).addTo(map);
       });
       const mk = new maplibregl.Marker({ element: el, anchor: b.left ? 'right' : 'left', offset: [b.left ? 15 : -15, 0] }).setLngLat([b.lon, b.lat]).addTo(map);

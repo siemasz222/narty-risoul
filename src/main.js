@@ -79,8 +79,8 @@ function renderShell() {
     <div id="map"></div>
     <div id="mapbar">
       <button id="btn-locate" class="glass" title="Pokaż moją pozycję">${I.locate}</button>
-      <button id="btn-pick" class="glass wide" title="Wskaż cel na mapie">🎯 Dokąd?</button>
-      <button id="btn-bars" class="glass wide bars-btn" title="Pokaż lub ukryj bary i restauracje">🍴 Bary</button>
+      <button id="btn-pick" class="glass wide small" title="Wskaż cel na mapie">🎯 Dokąd?</button>
+      <button id="btn-bars" class="glass wide small bars-btn" title="Pokaż lub ukryj bary i restauracje">🍴 Bary</button>
       ${isStandalone() ? '' : '<button id="btn-install" class="glass wide" title="Dodaj ikonę aplikacji na ekran telefonu">📲 Dodaj ikonę</button>'}
       ${localStorage.getItem('offlineAt') ? '' : '<button id="btn-offline" class="glass wide" title="Zapisz mapę na telefonie">⤓ Zapisz mapę</button>'}
     </div>
@@ -242,7 +242,8 @@ async function startApp() {
     if (nick) toast(`Trasa do: ${nick}`, 2500);
     goRoute({ from: 'me', to: 'm:' + id });
   });
-  S.bars = new Bars(S.map, (n) => { if (S.picking) stopPick(); toast(`Trasa do: ${barByN(n).name}`, 2500); goRoute({ from: 'me', to: 'bar:' + n }); });
+  S.bars = new Bars(S.map, (n) => { if (S.picking) stopPick(); toast(`Trasa do: ${barByN(n).name}`, 2500); goRoute({ from: 'me', to: 'bar:' + n }); },
+    { isPicking: () => S.picking, onPick: pickBar });
   const barsOn = () => localStorage.getItem('bars') !== '0';
   const showBars = () => { S.bars.setVisible(barsOn()); $('#btn-bars').classList.toggle('off', !barsOn()); };
   $('#btn-bars').onclick = () => { localStorage.setItem('bars', barsOn() ? '0' : '1'); showBars(); toast(barsOn() ? 'Bary widoczne na mapie' : 'Bary ukryte', 1800); };
@@ -765,6 +766,7 @@ function renderRoute() {
         <label>Skąd<select id="r-from"><option value="me">📍 Moja pozycja (GPS)</option><option value="hotel">🏨 Hotel MMV Le Silvana</option>
           <option value="__pickfrom">🎯 Wskaż start na mapie…</option>
           ${S.pickFrom ? '<option value="pickfrom">📍 Start wskazany na mapie (A)</option>' : ''}
+          <optgroup label="🍴 Bary i restauracje">${barOptions()}</optgroup>
           <optgroup label="Górna stacja wyciągu">${liftOptions('top:', f.from)}</optgroup>
           <optgroup label="Dolna stacja wyciągu">${liftOptions('bot:', f.from)}</optgroup></select></label>
         <label>Dokąd<select id="r-to">
@@ -772,7 +774,7 @@ function renderRoute() {
           <option value="__pick">🎯 Pokaż na mapie…</option>
           ${S.pick ? '<option value="pick">📍 Miejsce wskazane na mapie</option>' : ''}
           ${people.length ? `<optgroup label="Do znajomego">${people.map((m) => `<option value="m:${m.id}">👤 ${esc(m.nick)}</option>`).join('')}</optgroup>` : ''}
-          <optgroup label="🍴 Bary i restauracje">${BARS.map((b) => `<option value="bar:${b.n}">${b.n}. ${esc(b.name)}</option>`).join('')}</optgroup>
+          <optgroup label="🍴 Bary i restauracje">${barOptions()}</optgroup>
           <optgroup label="Dolna stacja wyciągu">${liftOptions('bot:', f.to)}</optgroup>
         </select></label>
         <details class="opts" ${f.level !== 'srednio' || f.avoid !== 'none' || f.noDrag ? 'open' : ''}><summary>Opcje: tempo, trudność tras, orczyki</summary>
@@ -801,6 +803,8 @@ function renderRoute() {
   v.querySelectorAll('[data-to]').forEach((b) => (b.onclick = () => { readForm(); Object.assign(f, { from: 'me', to: b.dataset.to }); computeRoute(); }));
 }
 
+const barOptions = () => BARS.map((b) => `<option value="bar:${b.n}">${b.n}. ${esc(b.name)}</option>`).join('');
+
 function endpoint(v) {
   const g = S.graph;
   if (v === 'me') { if (!S.pos) return { error: S.geoErr || 'Czekam na Twoją pozycję GPS. Spróbuj za chwilę albo wybierz wyciąg jako start.' }; return { coord: [S.pos.lon, S.pos.lat] }; }
@@ -828,7 +832,7 @@ function destName(v) {
   if (v === 'hotel') return 'Hotel';
   if (v.startsWith('m:')) return S.group?.members.find((x) => x.id === v.slice(2))?.nick || 'znajomy';
   if (v === 'pick') return 'wskazane miejsce';
-  if (v.startsWith('bar:')) return barByN(v.slice(4))?.name || 'bar';
+  if (v.startsWith('bar:')) { const b = barByN(v.slice(4)); return b ? `${b.n}. ${b.name}` : 'bar'; }
   if (v.startsWith('bot:')) return S.graph.lifts[+v.slice(4)].name;
   return 'cel';
 }
@@ -837,6 +841,7 @@ function fromName(v) {
   if (v === 'me') return '';
   if (v === 'hotel') return 'Hotel';
   if (v === 'pickfrom') return 'punkt A';
+  if (v.startsWith('bar:')) { const b = barByN(v.slice(4)); return b ? `${b.n}. ${b.name}` : ''; }
   if (v.startsWith('top:')) return S.graph.lifts[+v.slice(4)].name + ' (góra)';
   if (v.startsWith('bot:')) return S.graph.lifts[+v.slice(4)].name + ' (dół)';
   return '';
@@ -857,7 +862,8 @@ function computeRoute() {
   }
   res.dest = f.to === 'pick' && f.from === 'pickfrom' ? 'punkt B' : destName(f.to);
   res.from = fromName(f.from);
-  if (a.snap > 30) toast(`Start poza trasą – zaczynam od najbliższego punktu na trasie (${Math.round(a.snap)} m od wskazanego miejsca).`, 4500);
+  if (a.snap > 30 && f.from.startsWith('bar:')) toast(`${res.from} jest ok. ${Math.round(a.snap)} m od trasy – start od najbliższego punktu na trasie.`, 4500);
+  else if (a.snap > 30) toast(`Start poza trasą – zaczynam od najbliższego punktu na trasie (${Math.round(a.snap)} m od wskazanego miejsca).`, 4500);
   else if (b.snap > 30 && f.to.startsWith('bar:')) toast(`${res.dest} jest ok. ${Math.round(b.snap)} m od trasy – resztę dojdziesz pieszo.`, 4500);
   else if (b.snap > 30) toast(`Cel poza trasą – prowadzę do najbliższego punktu na trasie (${Math.round(b.snap)} m od celu).`, 4500);
   if (res.closedUsed?.length) toast(`Uwaga: nie ma drogi bez zamkniętych odcinków (${res.closedUsed.join(', ')}).`, 6000);
@@ -940,8 +946,8 @@ function startPick(what = 'to', ab = false) {
   showTab('map');
   setPicking(S.map, true);
   $('#pickbar span').textContent = what === 'from'
-    ? `👆 Dotknij mapy tam, skąd startujesz${ab ? ' (punkt A)' : ''}`
-    : ab ? '👆 Teraz dotknij celu (punkt B)' : '👆 Dotknij mapy tam, dokąd chcesz dojechać';
+    ? `👆 Dotknij mapy albo baru tam, skąd startujesz${ab ? ' (punkt A)' : ''}`
+    : ab ? '👆 Teraz dotknij celu albo baru (punkt B)' : '👆 Dotknij mapy albo baru tam, dokąd chcesz dojechać';
   $('#pickbar').hidden = false;
   document.body.classList.add('picking');
 }
@@ -967,6 +973,22 @@ function pickAt(coord) {
   S.pick = { node, d };
   stopPick();
   goRoute({ to: 'pick' });
+}
+
+// Bar stuknięty w trybie wskazywania: staje się startem (A) albo celem (B) pod własną nazwą
+function pickBar(n) {
+  const b = barByN(n);
+  if (!b) return;
+  if (S.pickFor === 'from') {
+    S.routeForm.from = 'bar:' + n;
+    if (S.pickAB) { startPick('to', true); setPickMark(S.map, [b.lon, b.lat]); toast(`Start (A): ${b.n}. ${b.name}`, 2500); return; }
+    stopPick();
+    showTab('route');
+    toast(`Start: ${b.n}. ${b.name}. Wybierz, dokąd jedziesz, i stuknij „Pokaż trasę na mapie”.`, 4500);
+    return;
+  }
+  stopPick();
+  goRoute({ to: 'bar:' + n });
 }
 
 // ---------------- offline ----------------
