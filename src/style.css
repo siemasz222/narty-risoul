@@ -290,8 +290,8 @@ body.picking #btn-pick { color: #fff; }
 /* zamknięte wyciągi i trasy */
 .closed-badge { margin-left: auto; background: #d81b2a; color: #fff; font-style: normal; font-size: 12px; font-weight: 900; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
 .toggle.inner { box-shadow: none; background: #f6f5ff; margin-top: 12px; padding: 12px 14px; font-size: 15px; }
-#lifts-list h4 { margin: 16px 0 4px; font-size: 18px; }
-#lifts-list .sub { display: block; margin: 10px 0 4px; font-size: 14px; color: var(--mut); }
+#lifts-list h4 { margin: 18px 0 6px; font-size: 23px; font-weight: 900; }
+#lifts-list .sub { display: block; margin: 12px 0 4px; font-size: 18px; font-weight: 900; color: var(--ink, #1b1840); }
 .stlist { list-style: none; margin: 0; padding: 0; }
 .stlist li { display: flex; align-items: center; gap: 10px; padding: 8px 2px; border-bottom: 1px solid #efedf9; font-weight: 700; font-size: 15px; }
 .stlist li:last-child { border-bottom: 0; }
