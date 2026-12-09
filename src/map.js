@@ -3,6 +3,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import { MAP_STYLE, CENTER, HOTEL, BBOX } from './config.js';
 import { DIFF_COLOR, personColor } from './geo.js';
 import { liftDesc } from './routing.js';
+import { BARS } from './bars.js';
 
 export function createMap(el) {
   const map = new maplibregl.Map({
@@ -130,6 +131,39 @@ export function addSkiLayers(map, ski) {
       : `<b>${esc(p.name || p.ref || 'Trasa')}</b><br>${esc(diffPl(p.diff))}${shut}`;
     new maplibregl.Popup({ closeButton: false }).setLngLat(e.lngLat).setHTML(html).addTo(map);
   });
+}
+
+// Bary i restauracje: pomarańczowe kółka z numerem i krótką nazwą. Stuknięcie: dymek z „Prowadź tutaj”.
+// Nazwy chowają się przy dużym oddaleniu, numery zostają.
+export class Bars {
+  constructor(map, onRoute) {
+    this.map = map;
+    this.markers = BARS.map((b) => {
+      const el = document.createElement('div');
+      el.className = 'marker bar' + (b.left ? ' left' : '');
+      el.dataset.n = b.n;
+      el.innerHTML = `<i>${b.n}</i><b>${esc(b.name)}</b>`;
+      const popup = new maplibregl.Popup({ closeButton: false, offset: 18 }).setHTML(
+        `<div class="bar-pop"><b><i>${b.n}</i> ${esc(b.name)}</b><span>${esc(b.where)}</span><button class="primary" data-bar="${b.n}">🧭 Prowadź tutaj</button></div>`);
+      popup.on('open', () => {
+        const btn = popup.getElement()?.querySelector('[data-bar]');
+        if (btn) btn.onclick = () => { popup.remove(); onRoute?.(b.n); };
+      });
+      // własna obsługa stuknięcia: bez przepuszczania do mapy (opis trasy pod spodem, wskazywanie celu)
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (popup.isOpen()) popup.remove(); else popup.setLngLat([b.lon, b.lat]).addTo(map);
+      });
+      const mk = new maplibregl.Marker({ element: el, anchor: b.left ? 'right' : 'left', offset: [b.left ? 15 : -15, 0] }).setLngLat([b.lon, b.lat]).addTo(map);
+      mk.popup = popup;
+      return mk;
+    });
+    const zoomClass = () => this.markers.forEach((m) => m.getElement().classList.toggle('far', map.getZoom() < 12.6));
+    map.on('zoomend', zoomClass); zoomClass();
+  }
+  setVisible(on) {
+    this.markers.forEach((m) => { m.getElement().style.display = on ? '' : 'none'; if (!on) m.popup.remove(); });
+  }
 }
 
 // Zamknięte wyciągi i trasy (indeksy odcinków z graph.refs): szare, przerywane, „×” przed nazwą

@@ -305,3 +305,19 @@ body.picking #btn-pick { color: #fff; }
 
 /* logo SDT w nagłówku kart (nie na mapie) */
 .hero-logo { display: block; height: 46px; width: auto; margin: 0 0 10px; filter: drop-shadow(0 2px 6px rgba(30, 10, 120, .35)); }
+
+/* Bary i restauracje (1.5): pomarańczowe kółka z numerem i nazwą */
+:root { --bar: #ff7a00; }
+.marker.bar { flex-direction: row; gap: 4px; pointer-events: auto; cursor: pointer; }
+.marker.bar i { width: 30px; height: 30px; flex: none; border-radius: 50%; background: var(--bar); color: #fff; border: 3px solid #fff; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center; font: 900 14px/1 inherit; font-style: normal; box-shadow: 0 2px 6px rgba(0, 0, 0, .35); }
+.marker.bar b { color: #8a3f00; border: 2px solid var(--bar); padding: 2px 7px; }
+.marker.bar.far b { display: none; }
+.marker.bar.left { flex-direction: row-reverse; }
+.bar-pop { display: flex; flex-direction: column; gap: 6px; max-width: 230px; }
+.bar-pop b { font-size: 15px; display: flex; align-items: center; gap: 6px; }
+.bar-pop b i { width: 22px; height: 22px; border-radius: 50%; background: var(--bar); color: #fff; font-style: normal; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
+.bar-pop span { font-size: 13px; color: #555; }
+.bar-pop button { padding: 8px 10px; font-size: 14px; }
+#mapbar button.bars-btn { background: var(--bar); color: #fff; font-weight: 800; }
+#mapbar button.bars-btn.off { background: rgba(255, 255, 255, .86); color: var(--bar); box-shadow: inset 0 0 0 2px var(--bar), var(--shadow); }

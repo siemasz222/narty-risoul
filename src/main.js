@@ -2,7 +2,8 @@ import '@fontsource-variable/nunito';
 import './style.css';
 import { registerSW } from 'virtual:pwa-register';
 import { rpc, token, setToken, configured, syncTokenCookie } from './api.js';
-import { createMap, addSkiLayers, setRoute, setPicking, setPickMark, setClosed, Markers, downloadOffline, esc } from './map.js';
+import { createMap, addSkiLayers, setRoute, setPicking, setPickMark, setClosed, Markers, Bars, downloadOffline, esc } from './map.js';
+import { BARS, barByN } from './bars.js';
 import { LUMI_API, RESORTS, parsePois, matchStatus } from './lumi.js';
 import { Router, typePl } from './routing.js';
 import { describePlace, ago, hhmm, fmtMin, dist, DIFF_COLOR, personColor } from './geo.js';
@@ -79,6 +80,7 @@ function renderShell() {
     <div id="mapbar">
       <button id="btn-locate" class="glass" title="Pokaż moją pozycję">${I.locate}</button>
       <button id="btn-pick" class="glass wide" title="Wskaż cel na mapie">🎯 Dokąd?</button>
+      <button id="btn-bars" class="glass wide bars-btn" title="Pokaż lub ukryj bary i restauracje">🍴 Bary</button>
       ${isStandalone() ? '' : '<button id="btn-install" class="glass wide" title="Dodaj ikonę aplikacji na ekran telefonu">📲 Dodaj ikonę</button>'}
       ${localStorage.getItem('offlineAt') ? '' : '<button id="btn-offline" class="glass wide" title="Zapisz mapę na telefonie">⤓ Zapisz mapę</button>'}
     </div>
@@ -240,6 +242,11 @@ async function startApp() {
     if (nick) toast(`Trasa do: ${nick}`, 2500);
     goRoute({ from: 'me', to: 'm:' + id });
   });
+  S.bars = new Bars(S.map, (n) => { if (S.picking) stopPick(); toast(`Trasa do: ${barByN(n).name}`, 2500); goRoute({ from: 'me', to: 'bar:' + n }); });
+  const barsOn = () => localStorage.getItem('bars') !== '0';
+  const showBars = () => { S.bars.setVisible(barsOn()); $('#btn-bars').classList.toggle('off', !barsOn()); };
+  $('#btn-bars').onclick = () => { localStorage.setItem('bars', barsOn() ? '0' : '1'); showBars(); toast(barsOn() ? 'Bary widoczne na mapie' : 'Bary ukryte', 1800); };
+  showBars();
   S.map.on('click', (e) => { if (S.picking) pickAt([e.lngLat.lng, e.lngLat.lat]); });
   // ruszenie mapą przy rozwiniętych krokach zwija listę, żeby było widać mapę (trasa zostaje)
   S.map.on('dragstart', () => { if (S.route && S.stepsOpen) { S.stepsOpen = false; renderSheet(); } });
@@ -765,6 +772,7 @@ function renderRoute() {
           <option value="__pick">🎯 Pokaż na mapie…</option>
           ${S.pick ? '<option value="pick">📍 Miejsce wskazane na mapie</option>' : ''}
           ${people.length ? `<optgroup label="Do znajomego">${people.map((m) => `<option value="m:${m.id}">👤 ${esc(m.nick)}</option>`).join('')}</optgroup>` : ''}
+          <optgroup label="🍴 Bary i restauracje">${BARS.map((b) => `<option value="bar:${b.n}">${b.n}. ${esc(b.name)}</option>`).join('')}</optgroup>
           <optgroup label="Dolna stacja wyciągu">${liftOptions('bot:', f.to)}</optgroup>
         </select></label>
         <details class="opts" ${f.level !== 'srednio' || f.avoid !== 'none' || f.noDrag ? 'open' : ''}><summary>Opcje: tempo, trudność tras, orczyki</summary>
@@ -803,6 +811,12 @@ function endpoint(v) {
     const [node, d] = S.router.nearestNode([m.pos.lon, m.pos.lat]); // osoba poza trasą: najbliższy punkt na trasie
     return { node, snap: d };
   }
+  if (v.startsWith('bar:')) {
+    const b = barByN(v.slice(4));
+    if (!b) return { error: 'Nie ma takiego baru.' };
+    const [node, d] = S.router.nearestNode([b.lon, b.lat]);
+    return { node, snap: d };
+  }
   if (v === 'pick') return S.pick ? { node: S.pick.node, snap: S.pick.d } : { error: 'Wskaż cel na mapie.' };
   if (v === 'pickfrom') return S.pickFrom ? { node: S.pickFrom.node, snap: S.pickFrom.d } : { error: 'Wskaż start na mapie.' };
   if (v.startsWith('top:')) return { node: g.lifts[+v.slice(4)].top };
@@ -814,6 +828,7 @@ function destName(v) {
   if (v === 'hotel') return 'Hotel';
   if (v.startsWith('m:')) return S.group?.members.find((x) => x.id === v.slice(2))?.nick || 'znajomy';
   if (v === 'pick') return 'wskazane miejsce';
+  if (v.startsWith('bar:')) return barByN(v.slice(4))?.name || 'bar';
   if (v.startsWith('bot:')) return S.graph.lifts[+v.slice(4)].name;
   return 'cel';
 }
@@ -843,6 +858,7 @@ function computeRoute() {
   res.dest = f.to === 'pick' && f.from === 'pickfrom' ? 'punkt B' : destName(f.to);
   res.from = fromName(f.from);
   if (a.snap > 30) toast(`Start poza trasą – zaczynam od najbliższego punktu na trasie (${Math.round(a.snap)} m od wskazanego miejsca).`, 4500);
+  else if (b.snap > 30 && f.to.startsWith('bar:')) toast(`${res.dest} jest ok. ${Math.round(b.snap)} m od trasy – resztę dojdziesz pieszo.`, 4500);
   else if (b.snap > 30) toast(`Cel poza trasą – prowadzę do najbliższego punktu na trasie (${Math.round(b.snap)} m od celu).`, 4500);
   if (res.closedUsed?.length) toast(`Uwaga: nie ma drogi bez zamkniętych odcinków (${res.closedUsed.join(', ')}).`, 6000);
   S.route = res; S.stepsOpen = false; S.sheetMin = false;
