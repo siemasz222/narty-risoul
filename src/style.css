@@ -293,3 +293,6 @@ body.picking #btn-pick { color: #fff; }
 .lchip.shut small { color: #d81b2a; }
 .closed-warn { margin: 8px 0 0; background: #ffe3e5; }
 .pop-closed { color: #d81b2a; font-weight: 800; }
+
+/* logo SDT w nagłówku kart (nie na mapie) */
+.hero-logo { display: block; height: 46px; width: auto; margin: 0 0 10px; filter: drop-shadow(0 2px 6px rgba(30, 10, 120, .35)); }

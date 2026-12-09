@@ -102,7 +102,7 @@ function toast(msg, ms = 3500) {
   clearTimeout(toast.h); toast.h = setTimeout(() => (t.hidden = true), ms);
 }
 
-const hero = (title, sub, extra = '') => `<header class="hero"><div class="hero-in"><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}${extra}</div>${MOUNTAINS}</header>`;
+const hero = (title, sub, extra = '') => `<header class="hero"><div class="hero-in"><img class="hero-logo" src="icons/logo-sdt.png" alt="SDT"><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}${extra}</div>${MOUNTAINS}</header>`;
 
 // ---------------- dołączanie ----------------
 function renderGate(kind) {
