@@ -77,3 +77,19 @@ jobs:
           else
             git tag "$V" && git push origin "$V" && echo "Nowa wersja: $V"
           fi
+      # Release na GitHubie dla nowej wersji: opis zmian z sekcji „Co się zmienia” scalonego PR
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="v$(node -p "require('./package.json').version.replace(/\\.0$/, '')")"
+          if gh release view "$V" >/dev/null 2>&1; then echo "Release $V już jest"; exit 0; fi
+          gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/pulls" --jq '.[0].body // ""' > pr.md
+          awk '/^## Co się zmienia/{on=1; next} /^## /{on=0} on' pr.md > notes.md
+          PR=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/pulls" --jq '.[0].number // empty')
+          [ -n "$PR" ] && printf '\nPR: #%s\n' "$PR" >> notes.md
+          if [ -s notes.md ]; then
+            gh release create "$V" --target "${{ github.sha }}" --title "Wersja ${V#v}" --notes-file notes.md
+          else
+            gh release create "$V" --target "${{ github.sha }}" --title "Wersja ${V#v}" --generate-notes
+          fi
