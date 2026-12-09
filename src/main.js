@@ -17,7 +17,7 @@ const S = {
   graph: null, ski: null, router: null, map: null, markers: null,
   me: null, group: null, pos: null, weather: null, status: null,
   lumi: JSON.parse(localStorage.getItem('lumi') || 'null'), closed: null, liftsOpen: false,
-  tab: 'map', geoErr: null, lastSent: 0, lastSentPos: null, watchId: null, route: null, stepsOpen: false,
+  tab: 'map', geoErr: null, lastSent: 0, lastSentPos: null, watchId: null, route: null, stepsOpen: false, sheetMin: false,
   routeForm: { from: 'me', to: 'hotel', level: 'srednio', avoid: 'none', noDrag: false },
 };
 
@@ -241,6 +241,8 @@ async function startApp() {
     goRoute({ from: 'me', to: 'm:' + id });
   });
   S.map.on('click', (e) => { if (S.picking) pickAt([e.lngLat.lng, e.lngLat.lat]); });
+  // ruszenie mapą przy rozwiniętych krokach zwija listę, żeby było widać mapę (trasa zostaje)
+  S.map.on('dragstart', () => { if (S.route && S.stepsOpen) { S.stepsOpen = false; renderSheet(); } });
   if (import.meta.env.DEV || localStorage.getItem('sdt-debug')) window.__S = S; // podgląd stanu przy testach
   const [graph, ski] = await Promise.all([fetchJson('data/graph.json'), fetchJson('data/ski.geojson')]);
   S.graph = graph; S.ski = ski;
@@ -843,18 +845,22 @@ function computeRoute() {
   if (a.snap > 30) toast(`Start poza trasą – zaczynam od najbliższego punktu na trasie (${Math.round(a.snap)} m od wskazanego miejsca).`, 4500);
   else if (b.snap > 30) toast(`Cel poza trasą – prowadzę do najbliższego punktu na trasie (${Math.round(b.snap)} m od celu).`, 4500);
   if (res.closedUsed?.length) toast(`Uwaga: nie ma drogi bez zamkniętych odcinków (${res.closedUsed.join(', ')}).`, 6000);
-  S.route = res; S.stepsOpen = false;
+  S.route = res; S.stepsOpen = false; S.sheetMin = false;
   showTab('map');
   // trasa ma się zmieścić nad panelem z czasem i pasek zakładek
   const below = ($('#sheet').offsetHeight || 220) + 100;
   if (S.map?.getSource('route')) setRoute(S.map, res, { bottom: Math.min(below, innerHeight * 0.6) });
 }
 
+// Trasa znika tylko po wyznaczeniu nowej albo po świadomym „Usuń trasę”
 function clearRoute() {
-  S.route = null;
+  S.route = null; S.stepsOpen = false; S.sheetMin = false;
   if (S.map) setRoute(S.map, null);
   renderSheet();
+  toast('Trasa usunięta', 2000);
 }
+
+function setSheet(min, steps = S.stepsOpen) { S.sheetMin = min; S.stepsOpen = !min && steps; renderSheet(); }
 
 function renderSheet() {
   const sh = $('#sheet');
@@ -863,22 +869,50 @@ function renderSheet() {
   sh.hidden = !show;
   document.body.classList.toggle('has-route', show);
   if (!show) return;
-  const icon = { lift: '🚡', ski: '⛷️', walk: '🚶', up: '⬆️' };
   const arrive = new Date(Date.now() + r.secs * 1000).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
-  sh.innerHTML = `<div class="grab"></div>
+  sh.classList.toggle('min', S.sheetMin);
+  sh.classList.toggle('open', S.stepsOpen);
+  if (S.sheetMin) {
+    // zwinięty panel: jedna linijka, mapa prawie cała widoczna, trasa dalej na mapie
+    sh.innerHTML = `<button id="r-expand" class="sh-mini" title="Pokaż szczegóły trasy">
+      <b>${fmtMin(r.secs)}</b><span>do: <b>${esc(r.dest)}</b> · ok. ${arrive}</span><i>▴</i></button>`;
+    $('#r-expand').onclick = () => setSheet(false, false);
+    swipe($('#r-expand'));
+    return;
+  }
+  const icon = { lift: '🚡', ski: '⛷️', walk: '🚶', up: '⬆️' };
+  sh.innerHTML = `<div class="sh-head">
+    <div class="grab" title="Zwiń"></div>
     <div class="sh-top">
       <div class="sh-eta"><b>${fmtMin(r.secs)}</b><span>${r.from ? `z: <b>${esc(r.from)}</b> · ` : ''}do: <b>${esc(r.dest)}</b> · na miejscu ok. ${arrive}</span></div>
-      <button id="r-close" class="round" title="Zamknij trasę">✕</button>
+      <button id="r-min" class="round" title="Zwiń panel (trasa zostaje na mapie)">▾</button>
     </div>
     ${r.closedUsed?.length ? `<p class="warn closed-warn">⚠️ Nie ma drogi omijającej zamknięte: <b>${r.closedUsed.map(esc).join(', ')}</b>. Sprawdź na miejscu, czy da się przejechać.</p>` : ''}
     <div class="chain">${r.liftList.length ? r.liftList.map((l, i) => `<span class="lchip ${l.closed ? 'shut' : ''}"><i>${i + 1}</i><b>${esc(l.name)}</b><small>${l.closed ? '❌ zamknięty' : esc(l.desc)}</small></span>`).join('<span class="arr">→</span>') : '<span class="lchip"><b>Bez wyciągów – tylko zjazd</b></span>'}</div>
-    <button class="toggle" id="r-steps">Kroki trasy (${r.steps.length}) <span>${S.stepsOpen ? '▴' : '▾'}</span></button>
+    <button class="toggle" id="r-steps">${S.stepsOpen ? 'Zwiń kroki trasy' : `Kroki trasy (${r.steps.length})`} <span>${S.stepsOpen ? '▴' : '▾'}</span></button>
+    </div>
     <div class="steps-wrap" ${S.stepsOpen ? '' : 'hidden'}>
       <ol class="steps">${r.steps.map((s) => `<li class="${s.icon} ${s.warn ? 'w' : ''}" ${s.diff ? `style="border-left-color:${DIFF_COLOR[s.diff]}"` : ''}><span>${icon[s.icon]}</span><div><b ${s.diff ? `style="color:${DIFF_COLOR[s.diff]}"` : ''}>${esc(s.text)}</b><small>${esc(s.sub)}</small></div></li>`).join('')}</ol>
       <p class="muted">Czas to szacunek: zależy od kolejek. ${S.closed ? 'Trasa omija zamknięte wyciągi i trasy.' : ''}</p>
-    </div>`;
-  $('#r-close').onclick = clearRoute;
+    </div>
+    <button id="r-clear" class="link-danger">Usuń trasę z mapy</button>`;
+  $('#r-min').onclick = () => setSheet(true);
+  sh.querySelector('.grab').onclick = () => setSheet(true);
   $('#r-steps').onclick = () => { S.stepsOpen = !S.stepsOpen; renderSheet(); };
+  $('#r-clear').onclick = clearRoute;
+  swipe(sh.querySelector('.sh-head'));
+}
+
+// przesunięcie palcem w dół zwija panel trasy, w górę rozwija
+function swipe(el) {
+  let y0 = null;
+  el.addEventListener('touchstart', (e) => { y0 = e.touches[0].clientY; }, { passive: true });
+  el.addEventListener('touchend', (e) => {
+    if (y0 == null) return;
+    const dy = e.changedTouches[0].clientY - y0; y0 = null;
+    if (dy > 40) { if (S.stepsOpen) setSheet(false, false); else setSheet(true); }
+    else if (dy < -40 && S.sheetMin) setSheet(false, false);
+  }, { passive: true });
 }
 
 // ---------------- cel wskazany palcem ----------------

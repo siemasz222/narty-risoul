@@ -116,6 +116,21 @@ body.has-route .maplibregl-ctrl-bottom-left, body.has-route .maplibregl-ctrl-bot
 .lchip small { font-size: 12px; color: var(--mut); font-weight: 700; }
 .chain .arr { color: var(--violet); font-weight: 900; }
 #sheet .toggle { box-shadow: none; background: #f6f5ff; padding: 12px 14px; margin-top: 10px; font-size: 15px; }
+/* kroki przewijają się w środku panelu, nagłówek z „Zwiń” zawsze widoczny */
+#sheet { display: flex; flex-direction: column; overflow: hidden; }
+#sheet[hidden] { display: none; }
+#sheet.open { max-height: 50vh; }
+.sh-head { flex: none; }
+.grab { cursor: pointer; padding: 0; box-sizing: content-box; border-top: 8px solid transparent; border-bottom: 8px solid transparent; background-clip: padding-box; margin: -6px auto 2px; }
+#sheet .steps-wrap { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+#r-min { flex: none; background: #f1efff; color: var(--violet); font-size: 20px; font-weight: 900; }
+.link-danger { flex: none; align-self: center; background: none; box-shadow: none; color: var(--red); font-size: 14px; font-weight: 800; padding: 10px 12px 2px; }
+#sheet.min { padding: 0; border-radius: 22px; }
+.sh-mini { width: 100%; display: flex; align-items: center; gap: 10px; background: none; box-shadow: none; padding: 12px 16px; text-align: left; }
+.sh-mini > b { font-size: 22px; font-weight: 900; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; white-space: nowrap; }
+.sh-mini span { flex: 1; font-size: 14px; color: var(--mut); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-mini span b { color: var(--ink); }
+.sh-mini i { font-style: normal; color: var(--violet); font-weight: 900; font-size: 18px; width: 36px; height: 36px; border-radius: 50%; background: #f1efff; display: flex; align-items: center; justify-content: center; }
 .steps { list-style: none; padding: 0; margin: 12px 0 6px; }
 .steps li { display: flex; gap: 12px; padding: 9px 0 9px 12px; border-left: 4px solid #e3e0fb; margin-left: 12px; }
 .steps li.lift { border-left-color: #111; border-left-style: dashed; }
