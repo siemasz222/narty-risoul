@@ -44,6 +44,26 @@ function darkenBaseLabels(map) {
   }
 }
 
+// PRÓBA: trasy i wyciąg, których brakuje w OSM, w przybliżonym przebiegu z oficjalnego planu.
+// Trasy: przerywane pomarańczowo i w kolorze trudności; wyciąg: przerywany pomarańczowo‑czarny.
+export function addMissingLayers(map, data) {
+  if (!data?.features?.length || map.getSource('missing')) return;
+  map.addSource('missing', { type: 'geojson', data });
+  const diffColor = ['match', ['get', 'diff'], ...Object.entries(DIFF_COLOR).flat(), '#7d8590'];
+  const isP = ['==', ['get', 'kind'], 'piste'], isL = ['==', ['get', 'kind'], 'lift'];
+  const w = (a, b) => ['interpolate', ['linear'], ['zoom'], 12, a, 16, b];
+  const before = map.getLayer('route-glow') ? 'route-glow' : undefined;
+  map.addLayer({ id: 'missing-casing', type: 'line', source: 'missing', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': w(5, 11), 'line-opacity': 0.9 } }, before);
+  map.addLayer({ id: 'missing-orange', type: 'line', source: 'missing', layout: { 'line-join': 'round' }, paint: { 'line-color': '#ff7a00', 'line-width': w(3, 7) } }, before);
+  map.addLayer({ id: 'missing-pistes', type: 'line', source: 'missing', filter: isP, layout: { 'line-join': 'round' }, paint: { 'line-color': diffColor, 'line-width': w(3, 7), 'line-dasharray': [1.4, 1.4] } }, before);
+  map.addLayer({ id: 'missing-lifts', type: 'line', source: 'missing', filter: isL, paint: { 'line-color': '#111111', 'line-width': w(3, 7), 'line-dasharray': [1.4, 1.4] } }, before);
+  map.addLayer({
+    id: 'missing-labels', type: 'symbol', source: 'missing', minzoom: 13,
+    layout: { 'symbol-placement': 'line', 'text-field': ['get', 'label'], 'text-size': ['interpolate', ['linear'], ['zoom'], 13, 12, 16, 15], 'text-font': ['Noto Sans Bold'], 'text-offset': [0, -1.1], 'text-max-angle': 35, 'symbol-spacing': 300 },
+    paint: { 'text-color': '#b84f00', 'text-halo-color': '#ffffff', 'text-halo-width': 2.2 },
+  }, before);
+}
+
 export function addSkiLayers(map, ski) {
   darkenBaseLabels(map);
   // strzałki: biały szewron w obwódce koloru trasy (widać go na linii tego samego koloru)
