@@ -6,7 +6,7 @@ import { createMap, addSkiLayers, setRoute, setPicking, setPickMark, setClosed, 
 import { BARS, barByN } from './bars.js';
 import { LUMI_API, RESORTS, parsePois, matchStatus } from './lumi.js';
 import { Router, typePl } from './routing.js';
-import { describePlace, ago, hhmm, fmtMin, dist, DIFF_COLOR, personColor } from './geo.js';
+import { describePlace, ago, hhmm, fmtMin, fmtDist, dist, DIFF_COLOR, personColor } from './geo.js';
 import { loadWeather, wmo, snowSum, hourIndex } from './weather.js';
 import { WEBCAMS } from './config.js';
 
@@ -616,7 +616,7 @@ function membersHtml() {
     let eta = '';
     if (pos && !me && S.pos && S.router) {
       const r = S.router.route({ coord: [S.pos.lon, S.pos.lat] }, { coord: [pos.lon, pos.lat] }, S.routeForm);
-      if (!r.error) eta = `<span class="eta-chip">🧭 ${fmtMin(r.secs)}</span>`;
+      if (!r.error && r.snapFrom < 500) eta = `<span class="eta-chip">🧭 ${fmtMin(r.secs)}</span>`;
     }
     return `<div class="member ${me ? 'me' : ''} ${pos && !fresh && !me ? 'stale' : ''} ${!pos && !me ? 'hidden-loc' : ''}">
       <div class="av" style="--pc:${personColor(m.nick)}">${esc(m.nick.slice(0, 2).toUpperCase())}${pos ? `<i class="${fresh || me ? 'live' : 'old'}"></i>` : ''}</div>
@@ -701,7 +701,9 @@ function bindAdmin() {
     try { inviteDialog(await rpc('admin_create_invite')); } catch (e) { toast(e.message); }
   };
   $('#inv-new').onclick = () => confirmDo('Unieważnić wspólny link wysłany wcześniej? Osoby już w ekipie zostają, a nowe zaprosisz przyciskiem „Zaproś osobę”.', () => act('admin_new_invite', {}, 'Stary wspólny link już nie działa.'));
-  $('#adm-wipe').onclick = () => confirmDo('Usunąć WSZYSTKIE dane ekipy: osoby i pozycje? Zostaje tylko Twoje konto.', () => act('admin_wipe', {}, 'Dane usunięte.'));
+  // dwa kroki: pytanie, a potem wpisanie słowa USUŃ (przypadkowe stuknięcie nic nie skasuje)
+  $('#adm-wipe').onclick = () => confirmDo('Usunąć WSZYSTKIE dane ekipy: osoby, pozycje, czat i miejsca spotkań? Zostaje tylko Twoje konto. Tego nie da się cofnąć.',
+    () => confirmTyped('To ostatnie potwierdzenie. Wpisz USUŃ, żeby skasować wszystkie dane ekipy.', 'USUŃ', () => act('admin_wipe', {}, 'Dane usunięte.')));
 }
 // okno z nowym zaproszeniem dla jednej osoby
 function inviteDialog(code) {
@@ -745,6 +747,19 @@ function confirmDo(q, fn) {
   m.innerHTML = `<div class="card"><p>${esc(q)}</p><div class="row"><button class="primary" id="c-yes">Tak</button><button id="c-no">Nie</button></div></div>`;
   $('#c-no').onclick = () => (m.hidden = true);
   $('#c-yes').onclick = () => { m.hidden = true; fn(); };
+}
+
+// potwierdzenie wpisaniem słowa: przycisk działa dopiero, gdy wpisane słowo się zgadza
+function confirmTyped(q, word, fn) {
+  const m = $('#modal');
+  const norm = (x) => x.trim().toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/Ł/g, 'L');
+  m.hidden = false;
+  m.innerHTML = `<div class="card"><p>${esc(q)}</p><input id="c-word" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="${esc(word)}"><div class="row"><button class="danger" id="c-yes" disabled>Usuń na zawsze</button><button id="c-no">Anuluj</button></div></div>`;
+  const inp = $('#c-word'), yes = $('#c-yes');
+  inp.oninput = () => (yes.disabled = norm(inp.value) !== norm(word));
+  inp.focus();
+  $('#c-no').onclick = () => (m.hidden = true);
+  yes.onclick = () => { if (norm(inp.value) !== norm(word)) return; m.hidden = true; fn(); };
 }
 
 // ---------------- trasa ----------------
@@ -883,6 +898,8 @@ function computeRoute() {
   else if (a.snap > 30) toast(`Start poza trasą – zaczynam od najbliższego punktu na trasie (${Math.round(a.snap)} m od wskazanego miejsca).`, 4500);
   else if (b.snap > 30 && f.to.startsWith('bar:')) toast(`${res.dest} jest ok. ${Math.round(b.snap)} m od trasy – resztę dojdziesz pieszo.`, 4500);
   else if (b.snap > 30) toast(`Cel poza trasą – prowadzę do najbliższego punktu na trasie (${Math.round(b.snap)} m od celu).`, 4500);
+  else if (res.snapFrom > 1000) toast(`Jesteś ${fmtDist(res.snapFrom)} od najbliższej trasy – czas liczę od najbliższego punktu na stoku.`, 5000);
+  else if (res.snapFrom > 30) toast(`Jesteś ${Math.round(res.snapFrom)} m od trasy – trasa zaczyna się w najbliższym punkcie na stoku.`, 4500);
   if (res.closedUsed?.length) toast(`Uwaga: nie ma drogi bez zamkniętych odcinków (${res.closedUsed.join(', ')}).`, 6000);
   S.route = res; S.stepsOpen = false; S.sheetMin = false;
   showTab('map');
