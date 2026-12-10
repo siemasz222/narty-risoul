@@ -152,8 +152,8 @@ export class Router {
         else segs.push({ kind: sk, ref, diff, coords: sk === 'ski' && lastSeg?.kind === 'ski' ? [lastSeg.coords[lastSeg.coords.length - 1], cb] : [ca, cb] });
         if (sk === 'lift' && !sameLift) { const r = this.g.refs[ref]; boards.push({ coord: ca, name: r.name, desc: liftDesc(r) }); }
       }
-      // wyjście z narciarni hotelu na trasę i powrót do niej: osobny, nazwany krok
-      if (a === this.g.hotel || b === this.g.hotel) { steps.push({ kind, ref: -1, len, secs: c, hotel: a === this.g.hotel ? 'out' : 'in' }); continue; }
+      // stary graf (do 1.9): osobny krok narciarnia hotelu <-> trasa. Od 1.10 hotel to punkt na Pelinche.
+      if (kind === 2 && (a === this.g.hotel || b === this.g.hotel)) { steps.push({ kind, ref: -1, len, secs: c, hotel: a === this.g.hotel ? 'out' : 'in' }); continue; }
       const last = steps[steps.length - 1];
       if (last && !last.hotel && last.kind === kind && last.ref === ref) { last.len += len; last.secs += c; continue; }
       steps.push({ kind, ref, len, secs: c });
