@@ -77,37 +77,16 @@ for (const l of lifts) {
 // ---------- Graf ----------
 const nodes = []; // [lon, lat]
 const nodeIndex = new Map(); // osm node id -> idx
-const grid = new Map(); // komórka -> [idx]
-const CELL = 0.001;
-const cellKey = (lon, lat) => `${Math.floor(lon / CELL)}:${Math.floor(lat / CELL)}`;
-const nodeWay = []; // idx -> Set(wayKey)
-function addNode(key, c, wayKey) {
+function addNode(key, c) {
   let i = nodeIndex.get(key);
   if (i === undefined) {
     i = nodes.push(c) - 1;
     nodeIndex.set(key, i);
-    const k = cellKey(c[0], c[1]);
-    if (!grid.has(k)) grid.set(k, []);
-    grid.get(k).push(i);
-    nodeWay[i] = new Set();
   }
-  nodeWay[i].add(wayKey);
   return i;
 }
-function near(c, radius) {
-  const out = [];
-  const cx = Math.floor(c[0] / CELL), cy = Math.floor(c[1] / CELL);
-  const span = Math.ceil(radius / 80) + 1;
-  for (let x = cx - span; x <= cx + span; x++)
-    for (let y = cy - span; y <= cy + span; y++)
-      for (const i of grid.get(`${x}:${y}`) || []) {
-        const d = dist(c, nodes[i]);
-        if (d <= radius) out.push([i, d]);
-      }
-  return out.sort((a, b) => a[1] - b[1]);
-}
 
-// krawędź: [z, do, długość_m, rodzaj, refIdx]  rodzaj: 0 zjazd, 1 wyciąg, 2 dojście, 3 podejście pod prąd
+// krawędź: [z, do, długość_m, rodzaj, refIdx]  rodzaj: 0 zjazd, 1 wyciąg, 2 narciarnia hotelu <-> trasa
 const edges = [];
 const edgeSet = new Set();
 function addEdge(a, b, len, kind, ref) {
@@ -118,21 +97,81 @@ function addEdge(a, b, len, kind, ref) {
   edges.push([a, b, Math.round(len), kind, ref]);
 }
 
+// ---------- Sklejanie tras ----------
+// W OSM koniec jednej trasy często leży NA drugiej trasie (albo kilkanaście metrów od niej),
+// ale bez wspólnego punktu, a najbliższy punkt drugiej trasy bywa 100–200 m dalej.
+// Wtedy wstawiamy ten koniec jako nowy punkt w środek drugiej trasy: trasy się przecinają
+// i nawigacja przejeżdża z jednej na drugą na nartach, bez „przejścia pieszo”.
+const SNAP_PISTE = 35; // m: koniec trasy -> inna trasa
+const SNAP_LIFT = 60; // m: dolna/górna stacja wyciągu -> trasa
+const M_LAT = 111320;
+function project(c, a, b) {
+  // najbliższy punkt odcinka a–b dla c (lokalnie płasko): [t, odległość_m]
+  const kx = M_LAT * Math.cos(rad(c[1]));
+  const ax = (a[0] - c[0]) * kx, ay = (a[1] - c[1]) * M_LAT;
+  const bx = (b[0] - c[0]) * kx, by = (b[1] - c[1]) * M_LAT;
+  const dx = bx - ax, dy = by - ay;
+  const L2 = dx * dx + dy * dy;
+  let t = L2 ? -(ax * dx + ay * dy) / L2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return [t, Math.hypot(ax + t * dx, ay + t * dy)];
+}
+const ends = [];
+for (const p of pistes) {
+  ends.push({ key: String(p.ids[0]), c: p.coords[0], own: p, r: SNAP_PISTE });
+  ends.push({ key: String(p.ids[p.ids.length - 1]), c: p.coords[p.coords.length - 1], own: p, r: SNAP_PISTE });
+}
+for (const l of lifts) {
+  ends.push({ key: 'lb' + l.id, c: l.coords[0], own: l, r: SNAP_LIFT });
+  ends.push({ key: 'lt' + l.id, c: l.coords[l.coords.length - 1], own: l, r: SNAP_LIFT });
+}
+const inserts = new Map(); // piste -> [{k, t, key, c}]
+let snapped = 0;
+for (const e of ends) {
+  for (const p of pistes) {
+    if (p === e.own) continue;
+    // szybki odsiew: ramka trasy
+    if (!p.bbox) {
+      const xs = p.coords.map((c) => c[0]), ys = p.coords.map((c) => c[1]);
+      p.bbox = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    }
+    const pad = 0.001;
+    if (e.c[0] < p.bbox[0] - pad || e.c[0] > p.bbox[2] + pad || e.c[1] < p.bbox[1] - pad || e.c[1] > p.bbox[3] + pad) continue;
+    if (p.ids.some((id) => String(id) === e.key)) continue; // już mają wspólny punkt
+    let best = null;
+    for (let k = 0; k + 1 < p.coords.length; k++) {
+      const [t, d] = project(e.c, p.coords[k], p.coords[k + 1]);
+      if (!best || d < best.d) best = { k, t, d };
+    }
+    if (!best || best.d > e.r) continue;
+    if (!inserts.has(p)) inserts.set(p, []);
+    inserts.get(p).push({ k: best.k, t: best.t, key: e.key, c: e.c });
+    snapped++;
+  }
+}
+for (const [p, list] of inserts) {
+  list.sort((a, b) => b.k - a.k || b.t - a.t); // od końca, żeby indeksy się nie przesuwały
+  for (const ins of list) {
+    p.coords.splice(ins.k + 1, 0, ins.c);
+    p.ids.splice(ins.k + 1, 0, ins.key);
+  }
+}
+console.log(`sklejone końce tras/wyciągów: ${snapped}`);
+
 const pisteNodes = [];
 for (const p of pistes) {
-  const idxs = p.coords.map((c, k) => addNode(String(p.ids[k]), c, 'p' + p.id));
+  const idxs = p.coords.map((c, k) => addNode(String(p.ids[k]), c));
   pisteNodes.push({ p, idxs });
   for (let k = 0; k + 1 < idxs.length; k++) {
     const d = dist(p.coords[k], p.coords[k + 1]);
     addEdge(idxs[k], idxs[k + 1], d, 0, p.refIdx);
-    addEdge(idxs[k + 1], idxs[k], d, 3, p.refIdx);
   }
 }
 
 const liftOut = [];
 for (const l of lifts) {
-  const a = addNode('lb' + l.id, l.coords[0], 'l' + l.id);
-  const b = addNode('lt' + l.id, l.coords[l.coords.length - 1], 'l' + l.id);
+  const a = addNode('lb' + l.id, l.coords[0]);
+  const b = addNode('lt' + l.id, l.coords[l.coords.length - 1]);
   let len = 0;
   for (let k = 0; k + 1 < l.coords.length; k++) len += dist(l.coords[k], l.coords[k + 1]);
   const durTag = parseFloat(l.t['aerialway:duration']);
@@ -144,37 +183,15 @@ for (const l of lifts) {
   liftOut.push({ name: refs[l.refIdx].name, type: l.t.aerialway, seats: refs[l.refIdx].seats, typePl: LIFT_NAMES_PL[l.t.aerialway] || l.t.aerialway, bottom: a, top: b, len: Math.round(len), secs: l.secs, ref: l.refIdx });
 }
 
-// Połączenia piesze / na nartach między obiektami, które w OSM się nie stykają
-function connect(from, radius, dir, minD = 0) {
-  const ws = nodeWay[from];
-  const best = new Map();
-  for (const [i, d] of near(nodes[from], radius)) {
-    if (i === from || d < minD) continue;
-    for (const w of nodeWay[i]) {
-      if (ws.has(w)) continue;
-      if (!best.has(w) || best.get(w)[1] > d) best.set(w, [i, d]);
-    }
-  }
-  for (const [, [i, d]] of best) {
-    if (dir === 'out') addEdge(from, i, d, 2, -1);
-    else if (dir === 'in') addEdge(i, from, d, 2, -1);
-    else { addEdge(from, i, d, 2, -1); addEdge(i, from, d, 2, -1); }
-  }
-}
-for (const l of liftOut) {
-  connect(l.bottom, 80, 'in');
-  connect(l.top, 80, 'out');
-}
-for (const { idxs } of pisteNodes) {
-  connect(idxs[idxs.length - 1], 40, 'out');
-  connect(idxs[0], 40, 'in');
-}
+// Bez połączeń pieszych: trasy i wyciągi łączą się tylko we wspólnych punktach
+// (z OSM albo dosklejonych wyżej). Żadnych przejść z trasy na trasę na piechotę
+// ani podchodzenia pod górę.
 
 // Hotel
 // Narciarnia jest tuż przy zielonej Pelinche: z hotelu wjeżdża się na nią od razu
 // i nią się wraca. Bez skrótów pieszych na przełaj do innych tras.
 const HOTEL_PISTE = 'Pelinche';
-const hotel = addNode('hotel', [HOTEL.lon, HOTEL.lat], 'hotel');
+const hotel = addNode('hotel', [HOTEL.lon, HOTEL.lat]);
 const hotelPiste = pisteNodes.filter(({ p }) => refs[p.refIdx].name === HOTEL_PISTE).flatMap(({ idxs }) => idxs);
 if (!hotelPiste.length) throw new Error(`Brak trasy ${HOTEL_PISTE} przy hotelu`);
 const hp = hotelPiste.map((i) => [i, dist(nodes[hotel], nodes[i])]).sort((a, b) => a[1] - b[1]);

@@ -17,14 +17,20 @@ export class Router {
     graph.edges.forEach((e) => this.inDeg[e[1]]++);
   }
 
-  nearestNodes(coord, radius = 300, max = 6) {
+  // punkty na trasie/wyciągu do przyklejenia pozycji: najbliższy i inne niewiele dalej
+  // zwraca [[węzeł, metry, metry_do_najbliższego]]
+  snapCandidates(coord) {
+    const [best, d0] = this.nearestNode(coord);
+    if (best < 0) return [];
+    const r = Math.max(d0 + 60, 120);
     const out = [];
     this.g.nodes.forEach((c, i) => {
+      if (!this.adj[i].length && !this.inDeg[i]) return;
       const d = dist(coord, c);
-      if (d <= radius) out.push([i, d]);
+      if (d <= r) out.push([i, d, d0]);
     });
     out.sort((a, b) => a[1] - b[1]);
-    return out.slice(0, max);
+    return out.slice(0, 16);
   }
 
   // najbliższy punkt na trasie lub wyciągu (bez limitu odległości): [indeks węzła, metry]
@@ -53,10 +59,10 @@ export class Router {
       if (o.noDrag && DRAG.has(r.type)) s *= 6;
       return s;
     }
-    if (kind === 2) return 15 + len / 1.2;
-    // podejście pod górę w butach narciarskich: tylko w ostateczności (np. drobny błąd GPS),
-    // zwykle lepiej zjechać do wyciągu
-    return 30 + len / 0.1;
+    // narciarnia hotelu <-> trasa Pelinche (jedyne połączenie poza trasami i wyciągami)
+    if (kind === 2 && (e[0] === this.g.hotel || e[1] === this.g.hotel)) return 15 + len / 1.2;
+    // nigdy pieszo: żadnych przejść z trasy na trasę ani podchodzenia pod górę
+    return Infinity;
   }
 
   // from/to: {node} albo {coord:[lon,lat]}
@@ -71,20 +77,15 @@ export class Router {
     const extraOut = new Map(); // node -> [[to, cost, len]]
     const add = (a, b, cost, len) => { if (!extraOut.has(a)) extraOut.set(a, []); extraOut.get(a).push([b, cost, len]); };
 
-    let start = S;
+    // Pozycja GPS / punkt poza grafem: przyklejamy do najbliższych punktów na trasie lub wyciągu.
+    // To nie jest odcinek trasy: nie rysujemy go, nie wliczamy do czasu i nie pokazujemy jako krok.
+    // Kilka kandydatów, bo najbliższy punkt bywa np. końcem trasy, z którego nie ma dalszej drogi.
+    let start = S, snapFrom = 0, snapTo = 0;
     if (from.node !== undefined) start = from.node;
-    else {
-      let near = this.nearestNodes(from.coord, 400);
-      if (!near.length) near = [this.nearestNode(from.coord)];
-      for (const [i, d] of near) add(S, i, 10 + d / 1.2, d);
-    }
+    else for (const [i, d, d0] of this.snapCandidates(from.coord)) { add(S, i, (d - d0) / 3, 0); snapFrom = d0; }
     let goal = T;
     if (to.node !== undefined) goal = to.node;
-    else {
-      let near = this.nearestNodes(to.coord, 400);
-      if (!near.length) near = [this.nearestNode(to.coord)];
-      for (const [i, d] of near) add(i, T, 10 + d / 1.2, d);
-    }
+    else for (const [i, d, d0] of this.snapCandidates(to.coord)) { add(i, T, (d - d0) / 3, 0); snapTo = d0; }
 
     dists[start] = 0;
     const heap = [[0, start]];
@@ -106,7 +107,7 @@ export class Router {
         }
       }
       for (const [v, c, len] of extraOut.get(u) || []) {
-        if (d + c < dists[v]) { dists[v] = d + c; prev[v] = u; prevEdge[v] = { e: [u, v, len, 2, -1], c }; push([d + c, v]); }
+        if (d + c < dists[v]) { dists[v] = d + c; prev[v] = u; prevEdge[v] = { e: [u, v, len, -1, -1], c: 0 }; push([d + c, v]); }
       }
     }
     if (!Number.isFinite(dists[goal])) return { error: 'Nie znalazłem drogi. Możliwe, że brakuje danych o połączeniu tras w tym miejscu.' };
@@ -118,37 +119,43 @@ export class Router {
     const used = new Set();
     for (const { e } of path) if (e[4] >= 0 && o.closedRefs?.has(e[4])) used.add(this.g.refs[e[4]].name || 'trasa bez nazwy');
     res.closedUsed = [...used];
+    res.snapFrom = snapFrom; res.snapTo = snapTo;
     return res;
   }
 
   describe(path, from, to, o = {}) {
     const steps = [];
     const coords = [];
-    const segs = []; // kawałki do rysowania: 'ski' | 'lift' | 'walk', współrzędne w kierunku jazdy
+    const segs = []; // kawałki do rysowania: 'ski' | 'lift', współrzędne w kierunku jazdy
     const boards = []; // miejsca wsiadania na wyciąg
     const P = (i, fallback) => (i < this.g.nodes.length ? this.g.nodes[i] : fallback);
     let total = 0;
-    for (const { e, c } of path) {
+    // kolor zjazdu z/do narciarni hotelu: jak sąsiednia trasa
+    const skiDiff = (k) => {
+      for (const j of [k - 1, k + 1]) { const x = path[j]?.e; if (x && x[3] === 0) return this.g.refs[x[4]].diff || 'unknown'; }
+      return 'unknown';
+    };
+    for (const [k, { e, c }] of path.entries()) {
       const [a, b, len, kind, ref] = e;
+      if (kind < 0) continue; // przyklejenie pozycji do trasy: nie jest częścią trasy
       total += c;
       const ca = P(a, from.coord), cb = P(b, to.coord);
       if (ca) coords.push(ca);
       if (cb) coords.push(cb);
       if (ca && cb) {
-        const sk = kind === 1 ? 'lift' : kind === 0 ? 'ski' : 'walk';
-        const diff = kind === 0 ? this.g.refs[ref].diff || 'unknown' : null; // zjazd rysujemy w kolorze stoku
+        const sk = kind === 1 ? 'lift' : 'ski';
+        const diff = kind === 0 ? this.g.refs[ref].diff || 'unknown' : kind === 2 ? skiDiff(k) : null; // zjazd rysujemy w kolorze stoku
         const lastSeg = segs[segs.length - 1];
         const sameLift = lastSeg && lastSeg.kind === 'lift' && lastSeg.ref === ref;
         const sameSki = lastSeg && lastSeg.kind === 'ski' && lastSeg.diff === diff;
-        if (lastSeg && lastSeg.kind === sk && (sk === 'walk' || sameLift || sameSki)) lastSeg.coords.push(cb);
+        if (lastSeg && lastSeg.kind === sk && (sameLift || sameSki)) lastSeg.coords.push(cb);
         else segs.push({ kind: sk, ref, diff, coords: sk === 'ski' && lastSeg?.kind === 'ski' ? [lastSeg.coords[lastSeg.coords.length - 1], cb] : [ca, cb] });
         if (sk === 'lift' && !sameLift) { const r = this.g.refs[ref]; boards.push({ coord: ca, name: r.name, desc: liftDesc(r) }); }
       }
       // wyjście z narciarni hotelu na trasę i powrót do niej: osobny, nazwany krok
       if (a === this.g.hotel || b === this.g.hotel) { steps.push({ kind, ref: -1, len, secs: c, hotel: a === this.g.hotel ? 'out' : 'in' }); continue; }
       const last = steps[steps.length - 1];
-      const walkLike = kind === 2;
-      if (last && !last.hotel && last.kind === kind && (last.ref === ref || walkLike)) { last.len += len; last.secs += c; continue; }
+      if (last && !last.hotel && last.kind === kind && last.ref === ref) { last.len += len; last.secs += c; continue; }
       steps.push({ kind, ref, len, secs: c });
     }
     // Scal kolejne odcinki tej samej trasy (OSM dzieli trasy na wiele kawałków)
@@ -169,7 +176,7 @@ export class Router {
       merged.push({ ...st });
     }
     const text = merged
-      .filter((s) => s.hotel || (!(s.kind === 2 && s.len < 25) && !(s.kind === 0 && s.len < 40)))
+      .filter((s) => s.hotel || !(s.kind === 0 && s.len < 40))
       .map((s) => {
         if (s.hotel === 'out') return { icon: 'walk', text: `Z narciarni na trasę ${this.g.hotelPiste || ''}`.trim(), sub: `${fmtDist(s.len)} · ok. ${fmtMin(s.secs)}` };
         if (s.hotel === 'in') return { icon: 'walk', text: 'Do narciarni hotelu', sub: `${fmtDist(s.len)} · ok. ${fmtMin(s.secs)}` };
@@ -180,9 +187,9 @@ export class Router {
           const nm = r.name || r.ref ? `trasą ${r.name || r.ref}` : 'trasą';
           return { icon: 'ski', diff: r.diff, text: `Zjedź ${nm}`, sub: `${shut}${DIFF_PL[r.diff] || ''} · ${fmtDist(s.len)} · ok. ${fmtMin(s.secs)}`, warn: Boolean(shut) };
         }
-        if (s.kind === 3) return { icon: 'up', text: `Podejdź pod górę${r?.name ? ` (${r.name})` : ''}`, sub: `${shut}${fmtDist(s.len)} · ok. ${fmtMin(s.secs)}`, warn: true };
-        return { icon: 'walk', text: 'Przejdź / podjedź', sub: `${fmtDist(s.len)} · ok. ${fmtMin(s.secs)}` };
-      });
+        return null;
+      })
+      .filter(Boolean);
     const dedup = coords.filter((c, i) => i === 0 || c !== coords[i - 1]);
     const liftNames = steps.filter((s) => s.kind === 1).map((s) => this.g.refs[s.ref].name);
     const liftList = steps.filter((s) => s.kind === 1).map((s) => ({ name: this.g.refs[s.ref].name, desc: liftDesc(this.g.refs[s.ref]), closed: Boolean(o.closedRefs?.has(s.ref)) }));
