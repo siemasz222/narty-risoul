@@ -521,7 +521,7 @@ function renderCond() {
   $('#cams-btn').onclick = () => { const c = $('#cams'); c.hidden = !c.hidden; S.camsOpen = !c.hidden; $('#cams-btn span').textContent = `${WEBCAMS.length} ${c.hidden ? '▾' : '▴'}`; };
 }
 
-// Karta „Wyciągi i trasy dziś”: liczniki, godzina aktualizacji i rozwijana lista ze znaczkiem „zamknięty”
+// Karta „Wyciągi i trasy dziś”: liczniki, godzina aktualizacji i rozwijana lista ze znaczkiem „zamknięty” / „otwarty”
 const DIFF_ORDER = ['novice', 'easy', 'intermediate', 'advanced'];
 function liftStatusHtml(bar) {
   const { list, running, updated } = S.closed;
@@ -530,7 +530,7 @@ function liftStatusHtml(bar) {
   const byColor = DIFF_ORDER.map((d) => { const l = list.filter((i) => i.k === 'p' && i.diff === d); return { diff: d, open: l.filter((i) => !shut(i)).length, total: l.length }; }).filter((c) => c.total);
   const fmt = (iso) => new Date(iso).toLocaleString('pl-PL', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' });
   const old = Date.now() - new Date(S.lumi.fetched).getTime() > 3 * 3600 * 1000;
-  const row = (i) => `<li class="${shut(i) ? 'shut' : ''}"><i class="${i.k === 'l' ? 'lift' : ''}" ${i.k === 'p' ? `style="background:${DIFF_COLOR[i.diff] || DIFF_COLOR.unknown}"` : ''}></i><span>${esc(i.name)}</span>${shut(i) ? '<em class="closed-badge">zamknięty</em>' : ''}</li>`;
+  const row = (i) => `<li class="${shut(i) ? 'shut' : ''}"><i class="${i.k === 'l' ? 'lift' : ''}" ${i.k === 'p' ? `style="background:${DIFF_COLOR[i.diff] || DIFF_COLOR.unknown}"` : ''}></i><span>${esc(i.name)}</span>${shut(i) ? `<em class="closed-badge">${i.k === 'p' ? 'zamknięta' : 'zamknięty'}</em>` : `<em class="closed-badge open-badge">${i.k === 'p' ? 'otwarta' : 'otwarty'}</em>`}</li>`;
   const sorted = (rs, k) => list.filter((i) => i.rs === rs && i.k === k)
     .sort((a, b) => shut(a) - shut(b) || (k === 'p' ? DIFF_ORDER.indexOf(a.diff) - DIFF_ORDER.indexOf(b.diff) : 0) || a.name.localeCompare(b.name, 'fr'));
   const resort = (rs, name) => `<h4>${name}</h4>${running[rs] ? '' : '<p class="muted">Dziś żaden wyciąg tu nie kursuje.</p>'}
