@@ -63,7 +63,10 @@ for (const p of pistes) {
   const name = p.t['piste:name'] || p.t.name || '';
   const ref = p.t['piste:ref'] || p.t.ref || '';
   p.refIdx = refs.push({ k: 'p', name, ref, diff }) - 1;
-  features.push({ type: 'Feature', properties: { kind: 'piste', r: p.refIdx, name, ref, diff, label: name || ref }, geometry: { type: 'LineString', coordinates: p.coords } });
+  // Kopia przebiegu z OSM: sklejanie niżej wstawia do p.coords punkty innych tras i stacji wyciągów
+  // (do 35–60 m obok linii). Dla nawigacji to potrzebne, ale narysowane dawało zygzaki i „gwiazdy”
+  // przy stacjach. Na mapie rysujemy więc trasę tak, jak jest w OSM.
+  features.push({ type: 'Feature', properties: { kind: 'piste', r: p.refIdx, name, ref, diff, label: name || ref }, geometry: { type: 'LineString', coordinates: [...p.coords] } });
 }
 for (const l of lifts) {
   const type = l.t.aerialway;
