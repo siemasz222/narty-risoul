@@ -86,7 +86,7 @@ function addNode(key, c) {
   return i;
 }
 
-// krawędź: [z, do, długość_m, rodzaj, refIdx]  rodzaj: 0 zjazd, 1 wyciąg
+// krawędź: [z, do, długość_m, rodzaj, refIdx]  rodzaj: 0 zjazd, 1 wyciąg, 2 narciarnia hotelu <-> trasa
 const edges = [];
 const edgeSet = new Set();
 function addEdge(a, b, len, kind, ref) {
@@ -188,16 +188,17 @@ for (const l of lifts) {
 // ani podchodzenia pod górę.
 
 // Hotel
-// Start i powrót do hotelu: punkt na zielonej Pelinche, w którym trasa skręca do hotelu
-// (zaznaczony przez Andrzeja 10.12). Trasa zaczyna się i kończy dokładnie tam, bez dojścia.
-// Znaczek hotelu na mapie zostaje na budynku (HOTEL w src/config.js).
+// Narciarnia jest tuż przy zielonej Pelinche: z hotelu wjeżdża się na nią od razu
+// i nią się wraca. Bez skrótów pieszych na przełaj do innych tras.
 const HOTEL_PISTE = 'Pelinche';
-const HOTEL_POINT = [6.62955, 44.62253];
+const hotel = addNode('hotel', [HOTEL.lon, HOTEL.lat]);
 const hotelPiste = pisteNodes.filter(({ p }) => refs[p.refIdx].name === HOTEL_PISTE).flatMap(({ idxs }) => idxs);
 if (!hotelPiste.length) throw new Error(`Brak trasy ${HOTEL_PISTE} przy hotelu`);
-const [hotel, hotelD] = hotelPiste.map((i) => [i, dist(HOTEL_POINT, nodes[i])]).sort((a, b) => a[1] - b[1])[0];
-if (hotelD > 15) throw new Error(`Punkt hotelu ${Math.round(hotelD)} m od trasy ${HOTEL_PISTE}`);
-console.log(`hotel: punkt na ${HOTEL_PISTE} (${nodes[hotel].join(', ')}), ${Math.round(dist([HOTEL.lon, HOTEL.lat], nodes[hotel]))} m od budynku`);
+const hp = hotelPiste.map((i) => [i, dist(nodes[hotel], nodes[i])]).sort((a, b) => a[1] - b[1]);
+const [entry, entryD] = hp[0];
+addEdge(hotel, entry, entryD, 2, -1); // wyjście z narciarni na trasę
+addEdge(entry, hotel, entryD, 2, -1); // zjazd trasą pod hotel
+console.log(`hotel: wejście na ${HOTEL_PISTE} ${Math.round(entryD)} m od hotelu`);
 
 // Ośrodek każdego odcinka (R = Risoul, V = Vars): po najbliższym wyciągu z numerem R.. / V..
 // Potrzebne do stanu tras: ta sama nazwa (np. Marmottes, Col Sans Nom) bywa w obu ośrodkach.
