@@ -88,6 +88,15 @@ body.has-route .maplibregl-ctrl-bottom-left, body.has-route .maplibregl-ctrl-bot
 .marker.person b { background: var(--pc, var(--pink)); color: #fff; }
 .marker.person i { width: 14px; height: 14px; background: var(--pc, var(--pink)); border: 3px solid #fff; border-radius: 50%; margin-top: 3px; box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
 .marker.person.stale b, .marker.person.stale i { background: #9a98b0; }
+.marker.person b small { font-size: 11px; font-weight: 700; opacity: .85; margin-left: 5px; }
+.marker.person.stale { opacity: .85; }
+.person-pop { display: flex; flex-direction: column; gap: 4px; min-width: 190px; }
+.person-pop b { font-size: 16px; color: var(--pc); }
+.person-pop.stale b { color: #6f6d86; }
+.person-pop .pp-when { font-size: 14px; font-weight: 700; color: #222; }
+.person-pop .pp-old { font-size: 12px; font-weight: 700; color: #b3541e; }
+.person-pop .pp-place { font-size: 13px; color: #555; }
+.person-pop button { margin-top: 4px; padding: 8px 10px; font-size: 14px; }
 .marker.hotel span { font-size: 26px; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .3)); }
 .marker.me { width: 20px; height: 20px; background: #1f6bff; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 8px rgba(31, 107, 255, .22); }
 .rmark { pointer-events: none; }
