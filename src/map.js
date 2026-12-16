@@ -1,7 +1,7 @@
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { MAP_STYLE, CENTER, HOTEL, BBOX } from './config.js';
-import { DIFF_COLOR, personColor } from './geo.js';
+import { DIFF_COLOR, personColor, shortAgo } from './geo.js';
 import { liftDesc } from './routing.js';
 import { BARS } from './bars.js';
 
@@ -246,31 +246,57 @@ export function setRoute(map, route, opts = {}) {
 
 
 // Znaczniki osób i mojej pozycji
+// Przy kropce: ksywa + krótki czas ostatniej pozycji („5 min”, „14:30”, „wczoraj 14:30”); starsze niż 10 min szare.
+// Stuknięcie: dymek z pełną datą i godziną, miejscem i przyciskiem „Wyznacz trasę” (trasa już nie wyznacza się sama).
+export const STALE_MS = 10 * 60 * 1000;
 export class Markers {
-  // onPerson(id): stuknięcie znajomego na mapie (wyznacza do niego trasę)
-  constructor(map, onPerson) { this.map = map; this.onPerson = onPerson; this.people = new Map(); this.me = null; }
+  // onRoute(id): „Wyznacz trasę” w dymku; info(id) → { when, place, eta } do dymku; onTap(): np. wyjście z trybu wskazywania
+  constructor(map, { onRoute, info, onTap } = {}) {
+    this.map = map; this.onRoute = onRoute; this.info = info; this.onTap = onTap;
+    this.people = new Map(); this.me = null;
+    this.popup = new maplibregl.Popup({ closeButton: false, offset: [0, -34], maxWidth: '260px' });
+    this.popup.on('close', () => { this.popupId = null; });
+  }
   setPeople(list, myId) {
     const keep = new Set();
     for (const m of list) {
       if (!m.pos || m.id === myId) continue;
       keep.add(m.id);
-      const stale = Date.now() - new Date(m.pos.t).getTime() > 10 * 60 * 1000;
+      const stale = Date.now() - new Date(m.pos.t).getTime() > STALE_MS;
       let mk = this.people.get(m.id);
       if (!mk) {
         const el = document.createElement('div');
         el.className = 'marker person';
-        el.title = 'Wyznacz trasę';
-        el.addEventListener('click', (ev) => { ev.stopPropagation(); this.onPerson?.(el.dataset.id); });
-        mk =new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([m.pos.lon, m.pos.lat]).addTo(this.map);
+        el.title = 'Szczegóły i trasa';
+        el.addEventListener('click', (ev) => { ev.stopPropagation(); this.onTap?.(); this.toggle(el.dataset.id); });
+        mk = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([m.pos.lon, m.pos.lat]).addTo(this.map);
         this.people.set(m.id, mk);
       }
-      mk.getElement().dataset.id = m.id;
-      mk.getElement().classList.toggle('stale', stale);
-      mk.getElement().style.setProperty("--pc", personColor(m.nick));
-      mk.getElement().innerHTML = `<b>${esc(m.nick)}</b><i></i>`;
+      mk.person = m;
+      const el = mk.getElement();
+      el.dataset.id = m.id;
+      el.classList.toggle('stale', stale);
+      el.style.setProperty('--pc', personColor(m.nick));
+      el.innerHTML = `<b>${esc(m.nick)}<small>${esc(shortAgo(m.pos.t))}</small></b><i></i>`;
       mk.setLngLat([m.pos.lon, m.pos.lat]);
     }
     for (const [id, mk] of this.people) if (!keep.has(id)) { mk.remove(); this.people.delete(id); }
+    if (this.popupId) { if (this.people.has(this.popupId)) this.open(this.popupId); else this.popup.remove(); }
+  }
+  toggle(id) { if (this.popupId === id && this.popup.isOpen()) this.popup.remove(); else this.open(id); }
+  open(id) {
+    const mk = this.people.get(id);
+    if (!mk) return;
+    const m = mk.person, i = this.info?.(id) || {};
+    const stale = Date.now() - new Date(m.pos.t).getTime() > STALE_MS;
+    this.popup.setLngLat([m.pos.lon, m.pos.lat]).setHTML(
+      `<div class="person-pop${stale ? ' stale' : ''}" style="--pc:${personColor(m.nick)}"><b>${esc(m.nick)}</b>
+        <span class="pp-when">📍 ${esc(i.when || '')}</span>${stale ? '<span class="pp-old">Pozycja może być nieaktualna</span>' : ''}
+        ${i.place ? `<span class="pp-place">${esc(i.place)}</span>` : ''}
+        <button class="primary" data-proute>🧭 Wyznacz trasę${i.eta ? ` · ${esc(i.eta)}` : ''}</button></div>`);
+    if (!this.popup.isOpen()) this.popup.addTo(this.map);
+    this.popupId = id;
+    this.popup.getElement().querySelector('[data-proute]').onclick = () => { this.popup.remove(); this.onRoute?.(id); };
   }
   setMe(pos) {
     if (!pos) return;

@@ -239,11 +239,14 @@ async function startApp() {
   $('#gate').hidden = true;
   document.querySelectorAll('#tabs button').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
   S.map = createMap($('#map'));
-  S.markers = new Markers(S.map, (id) => {
-    if (S.picking) stopPick();
-    const nick = S.group?.members.find((x) => x.id === id)?.nick;
-    if (nick) toast(`Trasa do: ${nick}`, 2500);
-    goRoute({ from: 'me', to: 'm:' + id });
+  S.markers = new Markers(S.map, {
+    onTap: () => { if (S.picking) stopPick(); },
+    info: (id) => personInfo(S.group?.members.find((x) => x.id === id)),
+    onRoute: (id) => {
+      const nick = S.group?.members.find((x) => x.id === id)?.nick;
+      if (nick) toast(`Trasa do: ${nick}`, 2500);
+      goRoute({ from: 'me', to: 'm:' + id });
+    },
   });
   S.bars = new Bars(S.map, (n) => { if (S.picking) stopPick(); toast(`Trasa do: ${barByN(n).name}`, 2500); goRoute({ from: 'me', to: 'bar:' + n }); },
     { isPicking: () => S.picking, onPick: pickBar });
@@ -693,6 +696,24 @@ function seenAt(iso) {
   const day = (x) => x.toLocaleDateString('pl-PL', { timeZone: 'Europe/Paris' });
   if (day(d) !== day(new Date())) return `${d.toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', timeZone: 'Europe/Paris' })} o ${hhmm(iso)}`;
   return `o ${hhmm(iso)} (${ago(iso)})`;
+}
+
+// Pełny czas pozycji do dymku na mapie: „dziś o 14:32 (5 min temu)”, „wczoraj o 9:10”, „12 gru o 16:05”
+function posWhen(iso) {
+  const d = new Date(iso);
+  const day = (x) => x.toLocaleDateString('pl-PL', { timeZone: 'Europe/Paris' });
+  if (day(d) === day(new Date())) return `dziś o ${hhmm(iso)} (${ago(iso)})`;
+  if (day(d) === day(new Date(Date.now() - 86400e3))) return `wczoraj o ${hhmm(iso)}`;
+  return `${d.toLocaleDateString('pl-PL', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Europe/Paris' })} o ${hhmm(iso)}`;
+}
+function personInfo(m) {
+  if (!m?.pos) return {};
+  let eta = '';
+  if (S.pos && S.router) {
+    const r = S.router.route({ coord: [S.pos.lon, S.pos.lat] }, { coord: [m.pos.lon, m.pos.lat] }, S.routeForm);
+    if (!r.error && r.snapFrom < 500) eta = fmtMin(r.secs);
+  }
+  return { when: posWhen(m.pos.t), place: placeOf(m.pos), eta };
 }
 
 async function setSharing(mode) {
