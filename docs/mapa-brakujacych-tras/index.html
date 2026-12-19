@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Próbna mapa: brakujące trasy Risoul i Vars</title>
+<meta name="claude:search" content="Interaktywny podgląd mapy tras narciarskich z dorysowanymi trasami i wyciągiem, których brakuje w danych mapy. Dorysowane linie są przerywane na pomarańczowo, obok jest lista z oceną pewności przebiegu. Kliknięcie pozycji przybliża mapę.">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+/* VOICE: rzeczowy podgląd roboczy. IDEA: plan stoku z naniesionymi poprawkami na pomarańczowo.
+   PICTURE: sama mapa, pełna wysokość. COLOUR: biały, kolory trudności, pomarańcz #ff7a00 jako znacznik poprawki.
+   TYPE: Inter. LAYOUT: mapa + panel z listą (na telefonie lista pod mapą). */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111318);--ink:light-dark(#15161a,#eceef3);--mut:light-dark(#5d6170,#a3a8b6);--line:light-dark(#e4e6ec,#2a2e38);--or:#ff7a00}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif;overflow-x:clip}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 340px;height:100vh}
+#map{height:100%;background:#eef1e8}
+aside{overflow:auto;border-left:1px solid var(--line);padding:18px}
+h1{font-size:22px;line-height:1.15;margin:0 0 6px;text-wrap:balance}
+p{margin:0 0 12px;color:var(--mut)}
+.leg{display:flex;flex-wrap:wrap;gap:8px 14px;margin:0 0 14px;font-size:13px}
+.sw{display:inline-block;width:34px;height:7px;vertical-align:middle;margin-right:6px;border-radius:2px}
+h2{font-size:14px;margin:16px 0 6px}
+button.it{display:flex;gap:10px;align-items:flex-start;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:9px 4px;color:inherit;font:inherit;cursor:pointer;min-height:44px}
+button.it:hover,button.it:focus-visible{background:light-dark(#fff4ea,#2a1f14);outline:none}
+.dot{flex:none;width:14px;height:14px;border-radius:50%;margin-top:3px;border:3px solid var(--or)}
+.it b{display:block}.it small{color:var(--mut)}
+.c{font-size:12px;padding:1px 7px;border-radius:9px;margin-left:6px;white-space:nowrap}
+.c.s{background:#fff1c2;color:#6b4a00}.c.n{background:#ffd9d9;color:#8a1010}
+.maplibregl-popup-content{font:14px/1.4 Inter,system-ui,sans-serif;color:#15161a}
+@media(max-width:760px){.wrap{grid-template-columns:1fr;grid-template-rows:62vh auto;height:auto}aside{border-left:0}}
+</style></head><body>
+<div class="wrap"><div id="map"></div>
+<aside>
+<h1>Próbna mapa: trasy, których brakuje</h1>
+<p>Na pomarańczowo przerywane: dorysowane w przybliżeniu z oficjalnego planu. Reszta to obecna mapa z aplikacji (OpenStreetMap). Stuknij linię albo pozycję z listy.</p>
+<div class="leg">
+<span><i class="sw" style="background:repeating-linear-gradient(90deg,#ff7a00 0 7px,#0a6cff 7px 14px)"></i>dorysowana trasa</span>
+<span><i class="sw" style="background:repeating-linear-gradient(90deg,#ff7a00 0 7px,#111 7px 14px)"></i>dorysowany wyciąg</span>
+<span><i class="sw" style="background:#0a6cff"></i>obecna trasa</span>
+<span><i class="sw" style="background:repeating-linear-gradient(90deg,#111 0 7px,transparent 7px 10px)"></i>obecny wyciąg</span>
+</div>
+<div id="list">Wczytuję…</div>
+</aside></div>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+{
+const COL={novice:'#00d25b',easy:'#0a6cff',intermediate:'#ff1f45',advanced:'#000000',expert:'#000000',freeride:'#ff8a00',unknown:'#7d8590'};
+const DPL={novice:'zielona',easy:'niebieska',intermediate:'czerwona',advanced:'czarna'};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const col=['match',['get','d'],...Object.entries(COL).flat(),'#7d8590'];
+const colM=['match',['get','diff'],...Object.entries(COL).flat(),'#7d8590'];
+const w=(a,b)=>['interpolate',['linear'],['zoom'],12,a,16,b];
+const map=new maplibregl.Map({container:'map',style:{version:8,sources:{},layers:[{id:'bg',type:'background',paint:{'background-color':'#eef1e8'}}]},center:[6.657,44.587],zoom:12.4,attributionControl:false});
+map.addControl(new maplibregl.NavigationControl({showCompass:false}));
+const bbox=c=>c.reduce((b,[x,y])=>[Math.min(b[0],x),Math.min(b[1],y),Math.max(b[2],x),Math.max(b[3],y)],[180,90,-180,-90]);
+Promise.all([fetch('ski.json').then(r=>r.json()),fetch('missing.json').then(r=>r.json())]).then(([ski,mis])=>{
+  const go=()=>{
+    map.addSource('ski',{type:'geojson',data:ski});map.addSource('mis',{type:'geojson',data:mis});
+    map.addLayer({id:'pc',type:'line',source:'ski',filter:['==',['get','k'],'piste'],layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#fff','line-width':w(4,10)}});
+    map.addLayer({id:'p',type:'line',source:'ski',filter:['==',['get','k'],'piste'],layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':col,'line-width':w(2.4,6.5)}});
+    map.addLayer({id:'l',type:'line',source:'ski',filter:['==',['get','k'],'lift'],paint:{'line-color':'#111','line-width':w(1.4,3),'line-dasharray':[3,1]}});
+    map.addLayer({id:'mc',type:'line',source:'mis',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#fff','line-width':w(6,12)}});
+    map.addLayer({id:'mo',type:'line',source:'mis',layout:{'line-join':'round'},paint:{'line-color':'#ff7a00','line-width':w(3.5,7)}});
+    map.addLayer({id:'mp',type:'line',source:'mis',filter:['==',['get','kind'],'piste'],layout:{'line-join':'round'},paint:{'line-color':colM,'line-width':w(3.5,7),'line-dasharray':[1.4,1.4]}});
+    map.addLayer({id:'ml',type:'line',source:'mis',filter:['==',['get','kind'],'lift'],paint:{'line-color':'#111','line-width':w(3.5,7),'line-dasharray':[1.4,1.4]}});
+    const pop=(f,ll)=>{const p=f.properties;new maplibregl.Popup({maxWidth:'260px'}).setLngLat(ll).setHTML(p.kind?`<b>${esc(p.name)}</b> (brak w OSM)<br>${esc(p.kind==='lift'?'wyciąg':DPL[p.diff]||'')} · pewność: ${esc(p.conf)}<br><small>${esc(p.note)}</small>`:`<b>${esc(p.n||'trasa bez nazwy')}</b><br>${esc(p.k==='lift'?'wyciąg':DPL[p.d]||'')}`).addTo(map);};
+    for(const id of ['mo','p','l'])map.on('click',id,e=>{pop(e.features[0],e.lngLat);});
+    for(const id of ['mo','p','l']){map.on('mouseenter',id,()=>map.getCanvas().style.cursor='pointer');map.on('mouseleave',id,()=>map.getCanvas().style.cursor='');}
+  };
+  map.loaded()?go():map.on('load',go);
+  const groups=[['R','Risoul'],['V','Vars']];
+  const fs=mis.features;
+  document.getElementById('list').innerHTML=groups.map(([rs,t])=>`<h2>${t}</h2>`+fs.map((f,i)=>[f,i]).filter(([f])=>f.properties.rs===rs).map(([f,i])=>{const p=f.properties;const c=p.kind==='lift'?'#111':COL[p.diff]||'#7d8590';return `<button class="it" data-i="${i}"><i class="dot" style="background:${c}"></i><span><b>${esc(p.name)}<span class="c ${p.conf==='niska'?'n':'s'}">${esc(p.conf)} pewność</span></b><small>${esc(p.kind==='lift'?'wyciąg':DPL[p.diff]||'')} · ${esc(p.note)}</small></span></button>`}).join('')).join('')+'<p style="margin-top:14px">Pominięte: Berardie (nie ma jej na planie) i Marmottes w Vars. Chemin des Écureuils, Crocus, Col Sans Nom i Edelweiss w Vars są już na mapie pod inną nazwą.</p>';
+  document.getElementById('list').addEventListener('click',e=>{const b=e.target.closest('[data-i]');if(!b)return;const f=fs[+b.dataset.i];const bb=bbox(f.geometry.coordinates);map.fitBounds([[bb[0],bb[1]],[bb[2],bb[3]]],{padding:120,maxZoom:16.2});const m=f.geometry.coordinates[Math.floor(f.geometry.coordinates.length/2)];setTimeout(()=>{new maplibregl.Popup({maxWidth:'260px'}).setLngLat(m).setHTML(`<b>${esc(f.properties.name)}</b> (brak w OSM)<br>pewność: ${esc(f.properties.conf)}<br><small>${esc(f.properties.note)}</small>`).addTo(map)},700);});
+}).catch(()=>{document.getElementById('list').textContent='Nie udało się wczytać danych mapy.';});
+}
+</script></body></html>
