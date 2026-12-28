@@ -17,6 +17,7 @@ const DIFF_ORDER = ['novice', 'easy', 'intermediate', 'advanced', 'expert', 'fre
 const diffOk = (a, b) => { const x = DIFF_ORDER.indexOf(a), y = DIFF_ORDER.indexOf(b); return x < 0 || y < 0 || Math.abs(x - y) <= 1; };
 // nazwy, które w OSM i w ośrodku brzmią inaczej
 const ALIAS = { 'jardin g2': 'baby g2', 'telepulse': 'clos fournier' };
+const PISTE_ALIAS = { 'stade vitese': 'kl' }; // klucz po norm(); Vars: stadion szybkości, w OSM „KL” (kilomètre lancé)
 
 export function norm(s) {
   return String(s || '')
@@ -60,7 +61,7 @@ export function matchStatus(graph, items) {
   const isClosed = (i) => CLOSED.has(i.st) && running[i.rs];
 
   const lumiLifts = items.filter((i) => i.k === 'l').map((i) => ({ ...i, base: liftBase(i.name) }));
-  const lumiPistes = items.filter((i) => i.k === 'p').map((i) => ({ ...i, base: norm(i.name) }));
+  const lumiPistes = items.filter((i) => i.k === 'p').map((i) => { const base = norm(i.name); return { ...i, base: PISTE_ALIAS[base] || base }; });
   const hits = new Map(); // pozycja ośrodka -> [refIdx]
   const hit = (item, idx) => { if (!hits.has(item)) hits.set(item, []); hits.get(item).push(idx); };
 
@@ -103,6 +104,19 @@ export function matchStatus(graph, items) {
   }
   const updated = items.reduce((m, i) => (i.mod && i.mod > m ? i.mod : m), '');
   return { closed, list, running, updated };
+}
+
+// Trasy i wyciąg dorysowane w przybliżeniu (missing.geojson): dokłada stan z ośrodka (shut)
+// i pomija te, które w międzyczasie pojawiły się w OSM pod tą samą nazwą.
+export function missingState(missing, graph, list = []) {
+  const key = (k, rs, name) => `${k}|${rs}|${k === 'l' ? liftBase(name) : norm(name)}`;
+  const known = new Set((graph?.refs || []).map((r) => key(r.k, r.rs, r.name)));
+  const shut = new Set(list.filter((i) => i.closed).map((i) => key(i.k, i.rs, i.name)));
+  const features = missing.features
+    .map((f) => ({ f, id: key(f.properties.kind === 'lift' ? 'l' : 'p', f.properties.rs, f.properties.name) }))
+    .filter(({ id }) => !known.has(id))
+    .map(({ f, id }) => ({ ...f, properties: { ...f.properties, shut: shut.has(id) } }));
+  return { ...missing, features };
 }
 
 // Nazwa do listy: jak na mapie, gdy pasuje (Vars podaje WIELKIMI literami)

@@ -1,8 +1,9 @@
-// PRÓBA: trasy i wyciąg, których nie ma w OpenStreetMap, a są na oficjalnej liście ośrodków (Lumiplan).
+// Trasy i wyciąg, których nie ma w OpenStreetMap, a są na oficjalnej liście ośrodków (Lumiplan).
 // Przebieg PRZYBLIŻONY: odczytany z oficjalnego planu panoramicznego Vars–Risoul (vars.com / risoul.com)
 // i ustawiony względem wyciągów, przełęczy i tras, które w OSM są (np. Col des Saluces, Pointe de Razis).
 // pewność: 'średnia' = wiadomo, przy którym wyciągu/zboczu; 'niska' = tylko przybliżona okolica.
 // Wynik: public/data/missing.geojson (tylko do pokazania na mapie, nie trafia do nawigacji).
+// Po zmianie listy uruchom: node scripts/missing-pistes.mjs i dodaj wynik do repozytorium.
 import { writeFile } from 'node:fs/promises';
 
 const P = [
@@ -26,8 +27,7 @@ const P = [
   { name: 'Opoualand', diff: 'easy', rs: 'R', conf: 'niska', note: 'strefa zabaw (750 m, 1965→1880 m) – położenie zgadywane z wysokości',
     c: [[6.6322, 44.6150], [6.6326, 44.6165], [6.6331, 44.6180], [6.6334, 44.6196]] },
   // ---- Vars ----
-  { name: 'Stade de Vitesse', diff: 'advanced', rs: 'V', conf: 'średnia', note: 'stadion KL wzdłuż wyciągu Vars Speed Master z Pic de Chabrières',
-    c: [[6.6450, 44.5699], [6.6500, 44.5701], [6.6550, 44.5701], [6.6600, 44.5700], [6.6625, 44.5698]] },
+  // Stade de Vitesse pominięty: w OSM jest jako „KL” (ta sama trasa przy wyciągu Vars Speed Master)
   { name: 'Accès Vars', diff: 'easy', rs: 'V', conf: 'średnia', note: '780 m z Pointe de Razis przez Col des Saluces na stronę Vars',
     c: [[6.6470, 44.5951], [6.6485, 44.5935], [6.6500, 44.5917], [6.6512, 44.5898], [6.6525, 44.5884]] },
   { name: 'Accès Risoul', diff: 'easy', rs: 'V', conf: 'średnia', note: '910 m ze strony Vars przez Col des Saluces na stronę Risoul',
@@ -48,7 +48,7 @@ const P = [
     c: [[6.6789, 44.5709], [6.6788, 44.5717], [6.6787, 44.5724], [6.6783, 44.5731]] },
 ];
 const L = [
-  { name: 'Accueil Bas R18', type: 'orczyk', rs: 'R', conf: 'niska', note: 'orczyk w strefie dla początkujących (risoul.com), obok wyciągu Exercice',
+  { name: 'Accueil Bas R18', type: 'drag_lift', rs: 'R', conf: 'niska', note: 'orczyk w strefie dla początkujących (risoul.com), obok wyciągu Exercice',
     c: [[6.6309, 44.6197], [6.6295, 44.6184]] },
 ];
 
@@ -67,8 +67,8 @@ function smooth(c, n = 6) {
   return out.map(([x, y]) => [Math.round(x * 1e5) / 1e5, Math.round(y * 1e5) / 1e5]);
 }
 const features = [
-  ...P.map((p) => ({ type: 'Feature', properties: { kind: 'piste', name: p.name, diff: p.diff, rs: p.rs, conf: p.conf, note: p.note, label: `${p.name} (brak w OSM${p.conf === 'niska' ? ', niepewna' : ''})` }, geometry: { type: 'LineString', coordinates: smooth(p.c) } })),
-  ...L.map((l) => ({ type: 'Feature', properties: { kind: 'lift', name: l.name, type: l.type, rs: l.rs, conf: l.conf, note: l.note, label: `${l.name} (brak w OSM)` }, geometry: { type: 'LineString', coordinates: l.c } })),
+  ...P.map((p) => ({ type: 'Feature', properties: { kind: 'piste', name: p.name, diff: p.diff, rs: p.rs, conf: p.conf, note: p.note }, geometry: { type: 'LineString', coordinates: smooth(p.c) } })),
+  ...L.map((l) => ({ type: 'Feature', properties: { kind: 'lift', name: l.name, type: l.type, rs: l.rs, conf: l.conf, note: l.note }, geometry: { type: 'LineString', coordinates: l.c } })),
 ];
 await writeFile('public/data/missing.geojson', JSON.stringify({ type: 'FeatureCollection', features }));
 console.log(`brakujące: ${P.length} tras, ${L.length} wyciąg`);

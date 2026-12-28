@@ -44,24 +44,26 @@ function darkenBaseLabels(map) {
   }
 }
 
-// PRÓBA: trasy i wyciąg, których brakuje w OSM, w przybliżonym przebiegu z oficjalnego planu.
-// Trasy: przerywane pomarańczowo i w kolorze trudności; wyciąg: przerywany pomarańczowo‑czarny.
-export function addMissingLayers(map, data) {
-  if (!data?.features?.length || map.getSource('missing')) return;
+// Trasy i wyciąg, których brakuje w OSM, w przybliżonym przebiegu z oficjalnego planu.
+// Przerywane pomarańczowo i w kolorze trudności (wyciąg: czarnym), zamknięte szare z „×”.
+// Tylko do oglądania: nawigacja ich nie używa. Kolejne wywołania podmieniają dane.
+export function setMissing(map, data) {
+  if (!map?.getLayer('pistes')) return; // mapa jeszcze się wczytuje
+  const src = map.getSource('missing');
+  if (src) { src.setData(data); return; }
   map.addSource('missing', { type: 'geojson', data });
-  const diffColor = ['match', ['get', 'diff'], ...Object.entries(DIFF_COLOR).flat(), '#7d8590'];
-  const isP = ['==', ['get', 'kind'], 'piste'], isL = ['==', ['get', 'kind'], 'lift'];
+  const shut = ['==', ['get', 'shut'], true];
+  const color = ['case', shut, CLOSED_GRAY, ['==', ['get', 'kind'], 'lift'], '#111111', ['match', ['get', 'diff'], ...Object.entries(DIFF_COLOR).flat(), '#7d8590']];
   const w = (a, b) => ['interpolate', ['linear'], ['zoom'], 12, a, 16, b];
-  const before = map.getLayer('route-glow') ? 'route-glow' : undefined;
-  map.addLayer({ id: 'missing-casing', type: 'line', source: 'missing', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': w(5, 11), 'line-opacity': 0.9 } }, before);
-  map.addLayer({ id: 'missing-orange', type: 'line', source: 'missing', layout: { 'line-join': 'round' }, paint: { 'line-color': '#ff7a00', 'line-width': w(3, 7) } }, before);
-  map.addLayer({ id: 'missing-pistes', type: 'line', source: 'missing', filter: isP, layout: { 'line-join': 'round' }, paint: { 'line-color': diffColor, 'line-width': w(3, 7), 'line-dasharray': [1.4, 1.4] } }, before);
-  map.addLayer({ id: 'missing-lifts', type: 'line', source: 'missing', filter: isL, paint: { 'line-color': '#111111', 'line-width': w(3, 7), 'line-dasharray': [1.4, 1.4] } }, before);
-  map.addLayer({
-    id: 'missing-labels', type: 'symbol', source: 'missing', minzoom: 13,
-    layout: { 'symbol-placement': 'line', 'text-field': ['get', 'label'], 'text-size': ['interpolate', ['linear'], ['zoom'], 13, 12, 16, 15], 'text-font': ['Noto Sans Bold'], 'text-offset': [0, -1.1], 'text-max-angle': 35, 'symbol-spacing': 300 },
-    paint: { 'text-color': '#b84f00', 'text-halo-color': '#ffffff', 'text-halo-width': 2.2 },
-  }, before);
+  const add = (layer) => map.addLayer({ source: 'missing', ...layer }, 'route-glow'); // pod trasą przejazdu
+  add({ id: 'missing-casing', type: 'line', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': w(5, 11), 'line-opacity': 0.9 } });
+  add({ id: 'missing-orange', type: 'line', layout: { 'line-join': 'round' }, paint: { 'line-color': '#ff7a00', 'line-width': w(3, 7) } });
+  add({ id: 'missing-dash', type: 'line', layout: { 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': w(3, 7), 'line-dasharray': [1.4, 1.4] } });
+  add({
+    id: 'missing-labels', type: 'symbol', minzoom: 13.5,
+    layout: { 'symbol-placement': 'line', 'text-field': ['case', shut, ['concat', '× ', ['get', 'name']], ['get', 'name']], 'text-size': ['interpolate', ['linear'], ['zoom'], 13.5, 12, 16, 15], 'text-font': ['Noto Sans Bold'], 'text-offset': [0, -1.1], 'text-max-angle': 35, 'symbol-spacing': 300 },
+    paint: { 'text-color': ['case', shut, '#c4161c', '#b84f00'], 'text-halo-color': '#ffffff', 'text-halo-width': 2.2 },
+  });
 }
 
 export function addSkiLayers(map, ski) {
@@ -142,13 +144,15 @@ export function addSkiLayers(map, ski) {
 
   map.on('click', (e) => {
     if (picking || Date.now() - pickOffAt < 400) return; // w trybie wskazywania celu stuknięcie wybiera cel, nie opis trasy
-    const f = map.queryRenderedFeatures(e.point, { layers: ['pistes', 'lifts'] })[0];
+    const layers = ['missing-orange', 'pistes', 'lifts'].filter((id) => map.getLayer(id));
+    const f = map.queryRenderedFeatures(e.point, { layers })[0];
     if (!f) return;
     const p = f.properties;
-    const shut = closedRefs.includes(p.r) ? '<br><span class="pop-closed">❌ zamknięty</span>' : '';
+    const approx = f.source === 'missing' ? `<br><span class="pop-approx">⚠️ Przebieg przybliżony${p.conf === 'niska' ? ', niepewny' : ''}. Nawigacja tędy nie prowadzi.</span>` : '';
+    const shut = p.shut || closedRefs.includes(p.r) ? '<br><span class="pop-closed">❌ zamknięty</span>' : '';
     const html = p.kind === 'lift'
-      ? `<b>${esc(p.name)}</b><br>${esc(liftDesc({ type: p.type, seats: +p.seats || null }))}${shut}`
-      : `<b>${esc(p.name || p.ref || 'Trasa')}</b><br>${esc(diffPl(p.diff))}${shut}`;
+      ? `<b>${esc(p.name)}</b><br>${esc(liftDesc({ type: p.type, seats: +p.seats || null }))}${shut}${approx}`
+      : `<b>${esc(p.name || p.ref || 'Trasa')}</b><br>${esc(diffPl(p.diff))}${shut}${approx}`;
     new maplibregl.Popup({ closeButton: false }).setLngLat(e.lngLat).setHTML(html).addTo(map);
   });
 }
