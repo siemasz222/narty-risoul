@@ -2,9 +2,9 @@ import '@fontsource-variable/nunito';
 import './style.css';
 import { registerSW } from 'virtual:pwa-register';
 import { rpc, token, setToken, configured, syncTokenCookie } from './api.js';
-import { createMap, addSkiLayers, setRoute, setPicking, setPickMark, setClosed, Markers, Bars, downloadOffline, esc } from './map.js';
+import { createMap, addSkiLayers, setMissing, setRoute, setPicking, setPickMark, setClosed, Markers, Bars, downloadOffline, esc } from './map.js';
 import { BARS, barByN } from './bars.js';
-import { LUMI_API, RESORTS, parsePois, matchStatus } from './lumi.js';
+import { LUMI_API, RESORTS, parsePois, matchStatus, missingState } from './lumi.js';
 import { Router, typePl } from './routing.js';
 import { describePlace, ago, hhmm, fmtMin, fmtDist, dist, DIFF_COLOR, personColor } from './geo.js';
 import { loadWeather, wmo, snowSum, hourIndex } from './weather.js';
@@ -258,11 +258,11 @@ async function startApp() {
   // ruszenie mapą przy rozwiniętych krokach zwija listę, żeby było widać mapę (trasa zostaje)
   S.map.on('dragstart', () => { if (S.route && S.stepsOpen) { S.stepsOpen = false; renderSheet(); } });
   if (import.meta.env.DEV || localStorage.getItem('sdt-debug')) window.__S = S; // podgląd stanu przy testach
-  const [graph, ski] = await Promise.all([fetchJson('data/graph.json'), fetchJson('data/ski.geojson')]);
-  S.graph = graph; S.ski = ski;
+  const [graph, ski, missing] = await Promise.all([fetchJson('data/graph.json'), fetchJson('data/ski.geojson'), fetchJson('data/missing.geojson')]);
+  S.graph = graph; S.ski = ski; S.missing = missing;
   if (graph) S.router = new Router(graph);
   applyClosed();
-  const onLoad = () => { if (ski) addSkiLayers(S.map, ski); if (S.route) setRoute(S.map, S.route, { fit: false }); };
+  const onLoad = () => { if (ski) addSkiLayers(S.map, ski); showMissing(); if (S.route) setRoute(S.map, S.route, { fit: false }); };
   if (S.map.loaded()) onLoad(); else S.map.once('load', onLoad);
   $('#btn-locate').onclick = () => { startGeo(true); if (S.pos) S.map.flyTo({ center: [S.pos.lon, S.pos.lat], zoom: 15 }); };
   if ($('#btn-offline')) $('#btn-offline').onclick = offlineDialog;
@@ -488,6 +488,11 @@ function applyClosed() {
   if (!S.graph || !S.lumi?.items) return;
   S.closed = matchStatus(S.graph, S.lumi.items);
   setClosed(S.map, S.closed.closed);
+  showMissing();
+}
+// trasy, których nie ma w OSM (przebieg przybliżony), z aktualnym stanem z ośrodka
+function showMissing() {
+  if (S.missing) setMissing(S.map, missingState(S.missing, S.graph, S.closed?.list));
 }
 const isShut = (lift) => Boolean(S.closed?.closed.has(lift.ref));
 

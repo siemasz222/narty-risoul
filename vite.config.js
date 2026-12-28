@@ -41,7 +41,7 @@ export default defineConfig({
             options: { cacheName: 'map-tiles', expiration: { maxEntries: 5000, maxAgeSeconds: 60 * 86400 }, cacheableResponse: { statuses: [0, 200] } },
           },
           {
-            urlPattern: ({ url }) => url.pathname.endsWith('/data/graph.json') || url.pathname.endsWith('/data/ski.geojson'),
+            urlPattern: ({ url }) => url.pathname.endsWith('/data/graph.json') || url.pathname.endsWith('/data/ski.geojson') || url.pathname.endsWith('/data/missing.geojson'),
             handler: 'StaleWhileRevalidate',
             options: { cacheName: 'ski-data' },
           },
