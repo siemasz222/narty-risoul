@@ -18,15 +18,12 @@ const P = [
     c: [[6.6381, 44.5970], [6.6386, 44.5990], [6.6388, 44.6020], [6.6385, 44.6050], [6.6372, 44.6072], [6.6355, 44.6092], [6.6342, 44.6115], [6.6338, 44.6140], [6.6337, 44.6170], [6.6336, 44.6195]] },
   { name: 'Hysope', diff: 'novice', rs: 'R', conf: 'niska', note: 'zielona przy Pra Mouton, nad stacją',
     c: [[6.6318, 44.6127], [6.6322, 44.6145], [6.6326, 44.6165], [6.6330, 44.6185]] },
-  { name: 'Débutants', diff: 'novice', rs: 'R', conf: 'średnia', note: 'strefa dla początkujących przy wyciągu Exercice, 1945→1915 m',
+  { name: 'Espace Initiation', diff: 'novice', rs: 'R', conf: 'średnia', note: 'strefa dla początkujących przy wyciągu Exercice, 1945→1915 m (do grudnia 2026 na liście jako Débutants)',
     c: [[6.6297, 44.6181], [6.6303, 44.6187], [6.6309, 44.6193], [6.6313, 44.6198]] },
-  { name: 'Piou-Piou', diff: 'novice', rs: 'R', conf: 'średnia', note: 'przy taśmie Piou Piou (ESF), 195 m',
-    c: [[6.6286, 44.6182], [6.6293, 44.6187], [6.6300, 44.6192], [6.6304, 44.6196]] },
   { name: 'Edelweiss', diff: 'novice', rs: 'R', conf: 'niska', note: 'zielona przy samej stacji, po stronie Clos Fournier',
     c: [[6.6305, 44.6197], [6.6312, 44.6204], [6.6320, 44.6210]] },
-  { name: 'Opoualand', diff: 'easy', rs: 'R', conf: 'niska', note: 'strefa zabaw (750 m, 1965→1880 m) – położenie zgadywane z wysokości',
-    c: [[6.6322, 44.6150], [6.6326, 44.6165], [6.6331, 44.6180], [6.6334, 44.6196]] },
   // ---- Vars ----
+  // Piou-Piou i Opoualand pominięte: 28.12.2026 nie ma ich na liście tras zjazdowych ośrodka (Opoualand to teraz Snowpark)
   // Stade de Vitesse pominięty: w OSM jest jako „KL” (ta sama trasa przy wyciągu Vars Speed Master)
   { name: 'Accès Vars', diff: 'easy', rs: 'V', conf: 'średnia', note: '780 m z Pointe de Razis przez Col des Saluces na stronę Vars',
     c: [[6.6470, 44.5951], [6.6485, 44.5935], [6.6500, 44.5917], [6.6512, 44.5898], [6.6525, 44.5884]] },
