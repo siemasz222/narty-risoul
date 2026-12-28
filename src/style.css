@@ -88,6 +88,15 @@ body.has-route .maplibregl-ctrl-bottom-left, body.has-route .maplibregl-ctrl-bot
 .marker.person b { background: var(--pc, var(--pink)); color: #fff; }
 .marker.person i { width: 14px; height: 14px; background: var(--pc, var(--pink)); border: 3px solid #fff; border-radius: 50%; margin-top: 3px; box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
 .marker.person.stale b, .marker.person.stale i { background: #9a98b0; }
+.marker.person b small { font-size: 11px; font-weight: 700; opacity: .85; margin-left: 5px; }
+.marker.person.stale { opacity: .85; }
+.person-pop { display: flex; flex-direction: column; gap: 4px; min-width: 190px; }
+.person-pop b { font-size: 16px; color: var(--pc); }
+.person-pop.stale b { color: #6f6d86; }
+.person-pop .pp-when { font-size: 14px; font-weight: 700; color: #222; }
+.person-pop .pp-old { font-size: 12px; font-weight: 700; color: #b3541e; }
+.person-pop .pp-place { font-size: 13px; color: #555; }
+.person-pop button { margin-top: 4px; padding: 8px 10px; font-size: 14px; }
 .marker.hotel span { font-size: 26px; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .3)); }
 .marker.me { width: 20px; height: 20px; background: #1f6bff; border: 3px solid #fff; border-radius: 50%; box-shadow: 0 0 0 8px rgba(31, 107, 255, .22); }
 .rmark { pointer-events: none; }
@@ -289,6 +298,7 @@ body.picking #btn-pick { color: #fff; }
 
 /* zamknięte wyciągi i trasy */
 .closed-badge { margin-left: auto; background: #d81b2a; color: #fff; font-style: normal; font-size: 12px; font-weight: 900; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+.open-badge { background: #1e9e4a; }
 .toggle.inner { box-shadow: none; background: #f6f5ff; margin-top: 12px; padding: 12px 14px; font-size: 15px; }
 #lifts-list h4 { margin: 18px 0 6px; font-size: 23px; font-weight: 900; }
 #lifts-list .sub { display: block; margin: 12px 0 4px; font-size: 18px; font-weight: 900; color: var(--ink, #1b1840); }
@@ -335,3 +345,10 @@ body.picking #btn-pick { color: #fff; }
 .bar-grid button { display: flex; align-items: center; gap: 6px; text-align: left; padding: 6px 8px; font-size: 13px; border-radius: 10px; background: #fff; border: 1px solid #ffd2a8; color: #222; }
 .bar-grid button.on { border-color: var(--bar); box-shadow: inset 0 0 0 1.5px var(--bar); }
 .bar-grid button i { width: 22px; height: 22px; flex: none; border-radius: 50%; background: var(--bar); color: #fff; font-style: normal; font-weight: 900; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
+
+/* przycisk „Odśwież” na mapie: ikona kręci się w trakcie pobierania */
+#mapbar button.refresh-btn { gap: 6px; font-weight: 800; }
+#mapbar button.refresh-btn svg { width: 18px; height: 18px; stroke-width: 2.6; }
+#mapbar button.refresh-btn.busy { opacity: 1; cursor: progress; }
+#mapbar button.refresh-btn.busy svg { animation: refspin .8s linear infinite; }
+@keyframes refspin { to { transform: rotate(360deg); } }

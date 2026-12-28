@@ -29,6 +29,7 @@ const I = {
   snow: '<svg viewBox="0 0 24 24"><path d="M12 2v20M4.2 6.5l15.6 11M19.8 6.5 4.2 17.5"/><path d="m9 3.5 3 2.5 3-2.5M9 20.5l3-2.5 3 2.5M3.5 10l3.6-1.2L6.4 5M20.5 14l-3.6 1.2.7 3.8M3.5 14l3.6 1.2-.7 3.8M20.5 10l-3.6-1.2.7-3.8"/></svg>',
   team: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.4 2.7-6 6-6s6 2.6 6 6"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 14.3c3 .1 5.5 2.4 5.5 5.7"/></svg>',
   route: '<svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.5"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>',
   locate: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8"/></svg>',
 };
 const MOUNTAINS = `<svg class="peaks" viewBox="0 0 400 90" preserveAspectRatio="none" aria-hidden="true">
@@ -80,6 +81,7 @@ function renderShell() {
     <div id="map"></div>
     <div id="mapbar">
       <button id="btn-locate" class="glass" title="Pokaż moją pozycję">${I.locate}</button>
+      <button id="btn-refresh" class="glass wide small refresh-btn" title="Odśwież pozycje ekipy i stan wyciągów i tras">${I.refresh}<span>Odśwież</span></button>
       <button id="btn-pick" class="glass wide small" title="Wskaż cel na mapie">🎯 Dokąd?</button>
       <button id="btn-bars" class="glass wide small bars-btn" title="Pokaż lub ukryj bary i restauracje">🍴 Bary</button>
       ${isStandalone() ? '' : '<button id="btn-install" class="glass wide" title="Dodaj ikonę aplikacji na ekran telefonu">📲 Dodaj ikonę</button>'}
@@ -237,11 +239,14 @@ async function startApp() {
   $('#gate').hidden = true;
   document.querySelectorAll('#tabs button').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
   S.map = createMap($('#map'));
-  S.markers = new Markers(S.map, (id) => {
-    if (S.picking) stopPick();
-    const nick = S.group?.members.find((x) => x.id === id)?.nick;
-    if (nick) toast(`Trasa do: ${nick}`, 2500);
-    goRoute({ from: 'me', to: 'm:' + id });
+  S.markers = new Markers(S.map, {
+    onTap: () => { if (S.picking) stopPick(); },
+    info: (id) => personInfo(S.group?.members.find((x) => x.id === id)),
+    onRoute: (id) => {
+      const nick = S.group?.members.find((x) => x.id === id)?.nick;
+      if (nick) toast(`Trasa do: ${nick}`, 2500);
+      goRoute({ from: 'me', to: 'm:' + id });
+    },
   });
   S.bars = new Bars(S.map, (n) => { if (S.picking) stopPick(); toast(`Trasa do: ${barByN(n).name}`, 2500); goRoute({ from: 'me', to: 'bar:' + n }); },
     { isPicking: () => S.picking, onPick: pickBar });
@@ -265,6 +270,7 @@ async function startApp() {
   // „Dokąd?” na mapie: zawsze z mojej pozycji
   $('#btn-pick').onclick = () => { if (S.picking) return stopPick(); S.routeForm.from = 'me'; startPick('to'); };
   $('#pick-x').onclick = stopPick;
+  $('#btn-refresh').onclick = refreshAll;
 
   if (localStorage.getItem('geo') === '1') startGeo(false);
   showTab('map');
@@ -293,7 +299,7 @@ async function poll() {
     if (!S.group) S.group = JSON.parse(localStorage.getItem('group') || 'null');
     if (S.group) S.group.offline = true;
   }
-  if (!S.group) return;
+  if (!S.group) return false;
   // GPS mógł odpowiedzieć, zanim przyszedł stan grupy (np. po ponownym otwarciu aplikacji):
   // wtedy pozycja nie poszła, bo nie było jeszcze wiadomo, że udostępniamy. Wyślij ją teraz.
   if (!S.group.offline) maybeSend();
@@ -301,6 +307,54 @@ async function poll() {
   const pend = S.group.pending?.length || 0;
   $('#badge').hidden = !pend; $('#badge').textContent = pend;
   if (S.tab === 'group') renderGroup(true);
+  return !S.group.offline;
+}
+
+// ---------------- przycisk „Odśwież” na mapie ----------------
+// Jednym stuknięciem: moja pozycja (świeży odczyt GPS i wysłanie), pozycje całej ekipy z serwera
+// oraz stan wszystkich wyciągów i tras prosto z ośrodka. Mapa przerysowuje się od razu.
+async function refreshAll() {
+  const btn = $('#btn-refresh');
+  if (S.refreshing) return;
+  S.refreshing = true;
+  btn.classList.add('busy'); btn.disabled = true;
+  btn.querySelector('span').textContent = 'Odświeżam…';
+  await freshFix();
+  if (S.pos) await maybeSend(true);
+  const [teamOk, cond] = await Promise.all([poll(), refreshCond()]);
+  S.refreshing = false;
+  btn.classList.remove('busy'); btn.disabled = false;
+  if (teamOk && cond.lumiOk) S.refreshedAt = Date.now();
+  refreshLabel();
+  const seen = (S.group?.members || []).filter((m) => m.pos && m.id !== S.group.me.id);
+  const fresh = seen.filter((m) => Date.now() - new Date(m.pos.t).getTime() < 10 * 60 * 1000).length;
+  const team = teamOk ? `Ekipa: ${seen.length ? `${seen.length} na mapie${fresh < seen.length ? ` (${fresh} aktualnych)` : ''}` : 'nikt nie udostępnia pozycji'}` : 'Ekipa: brak połączenia';
+  const l = S.closed?.list || [];
+  const open = (k) => l.filter((i) => i.k === k && !i.closed && S.closed.running[i.rs]).length;
+  const lifts = !cond.lumiOk ? 'stanu wyciągów nie udało się pobrać' + (S.lumi ? ` (pokazuję z ${hhmm(S.lumi.fetched)})` : '')
+    : l.length ? `wyciągi ${open('l')}/${l.filter((i) => i.k === 'l').length}, trasy ${open('p')}/${l.filter((i) => i.k === 'p').length} otwarte`
+    : 'stan wyciągów i tras zaktualizowany';
+  toast(`${team}. ${lifts[0].toUpperCase() + lifts.slice(1)}.`, 5000);
+}
+
+// jednorazowy, świeży odczyt GPS (gdy lokalizacja jest włączona); max 8 s, żeby nie blokować odświeżania
+function freshFix() {
+  if (localStorage.getItem('geo') !== '1' || !('geolocation' in navigator)) return Promise.resolve();
+  return new Promise((done) => {
+    const t = setTimeout(done, 8000);
+    navigator.geolocation.getCurrentPosition((p) => {
+      clearTimeout(t);
+      S.pos = { lat: p.coords.latitude, lon: p.coords.longitude, alt: p.coords.altitude, acc: p.coords.accuracy, t: Date.now() };
+      S.markers?.setMe(S.pos);
+      done();
+    }, () => { clearTimeout(t); done(); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 8000 });
+  });
+}
+
+function refreshLabel() {
+  const span = $('#btn-refresh span');
+  if (!span || S.refreshing) return;
+  span.textContent = S.refreshedAt ? `Odśwież · ${hhmm(S.refreshedAt)}` : 'Odśwież';
 }
 
 function sharing() {
@@ -415,6 +469,7 @@ async function refreshCond() {
   if (best && best !== S.lumi) { S.lumi = best; localStorage.setItem('lumi', JSON.stringify(best)); }
   applyClosed();
   if (S.tab === 'cond') { const sc = $('#view').scrollTop; renderCond(); $('#view').scrollTop = sc; } // bez skoku na górę
+  return { lumiOk: Boolean(lumi) };
 }
 
 // Stan każdego wyciągu i trasy z systemu ośrodka (Risoul i Vars), co 15 minut razem z pogodą
@@ -521,7 +576,7 @@ function renderCond() {
   $('#cams-btn').onclick = () => { const c = $('#cams'); c.hidden = !c.hidden; S.camsOpen = !c.hidden; $('#cams-btn span').textContent = `${WEBCAMS.length} ${c.hidden ? '▾' : '▴'}`; };
 }
 
-// Karta „Wyciągi i trasy dziś”: liczniki, godzina aktualizacji i rozwijana lista ze znaczkiem „zamknięty”
+// Karta „Wyciągi i trasy dziś”: liczniki, godzina aktualizacji i rozwijana lista ze znaczkiem „zamknięty” / „otwarty”
 const DIFF_ORDER = ['novice', 'easy', 'intermediate', 'advanced'];
 function liftStatusHtml(bar) {
   const { list, running, updated } = S.closed;
@@ -530,7 +585,7 @@ function liftStatusHtml(bar) {
   const byColor = DIFF_ORDER.map((d) => { const l = list.filter((i) => i.k === 'p' && i.diff === d); return { diff: d, open: l.filter((i) => !shut(i)).length, total: l.length }; }).filter((c) => c.total);
   const fmt = (iso) => new Date(iso).toLocaleString('pl-PL', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' });
   const old = Date.now() - new Date(S.lumi.fetched).getTime() > 3 * 3600 * 1000;
-  const row = (i) => `<li class="${shut(i) ? 'shut' : ''}"><i class="${i.k === 'l' ? 'lift' : ''}" ${i.k === 'p' ? `style="background:${DIFF_COLOR[i.diff] || DIFF_COLOR.unknown}"` : ''}></i><span>${esc(i.name)}</span>${shut(i) ? '<em class="closed-badge">zamknięty</em>' : ''}</li>`;
+  const row = (i) => `<li class="${shut(i) ? 'shut' : ''}"><i class="${i.k === 'l' ? 'lift' : ''}" ${i.k === 'p' ? `style="background:${DIFF_COLOR[i.diff] || DIFF_COLOR.unknown}"` : ''}></i><span>${esc(i.name)}</span>${shut(i) ? `<em class="closed-badge">${i.k === 'p' ? 'zamknięta' : 'zamknięty'}</em>` : `<em class="closed-badge open-badge">${i.k === 'p' ? 'otwarta' : 'otwarty'}</em>`}</li>`;
   const sorted = (rs, k) => list.filter((i) => i.rs === rs && i.k === k)
     .sort((a, b) => shut(a) - shut(b) || (k === 'p' ? DIFF_ORDER.indexOf(a.diff) - DIFF_ORDER.indexOf(b.diff) : 0) || a.name.localeCompare(b.name, 'fr'));
   const resort = (rs, name) => `<h4>${name}</h4>${running[rs] ? '' : '<p class="muted">Dziś żaden wyciąg tu nie kursuje.</p>'}
@@ -641,6 +696,24 @@ function seenAt(iso) {
   const day = (x) => x.toLocaleDateString('pl-PL', { timeZone: 'Europe/Paris' });
   if (day(d) !== day(new Date())) return `${d.toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', timeZone: 'Europe/Paris' })} o ${hhmm(iso)}`;
   return `o ${hhmm(iso)} (${ago(iso)})`;
+}
+
+// Pełny czas pozycji do dymku na mapie: „dziś o 14:32 (5 min temu)”, „wczoraj o 9:10”, „12 gru o 16:05”
+function posWhen(iso) {
+  const d = new Date(iso);
+  const day = (x) => x.toLocaleDateString('pl-PL', { timeZone: 'Europe/Paris' });
+  if (day(d) === day(new Date())) return `dziś o ${hhmm(iso)} (${ago(iso)})`;
+  if (day(d) === day(new Date(Date.now() - 86400e3))) return `wczoraj o ${hhmm(iso)}`;
+  return `${d.toLocaleDateString('pl-PL', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Europe/Paris' })} o ${hhmm(iso)}`;
+}
+function personInfo(m) {
+  if (!m?.pos) return {};
+  let eta = '';
+  if (S.pos && S.router) {
+    const r = S.router.route({ coord: [S.pos.lon, S.pos.lat] }, { coord: [m.pos.lon, m.pos.lat] }, S.routeForm);
+    if (!r.error && r.snapFrom < 500) eta = fmtMin(r.secs);
+  }
+  return { when: posWhen(m.pos.t), place: placeOf(m.pos), eta };
 }
 
 async function setSharing(mode) {

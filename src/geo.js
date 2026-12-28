@@ -32,6 +32,17 @@ export function ago(iso, now = Date.now()) {
   if (s < 86400) return `${Math.floor(s / 3600)} h temu`;
   return new Date(iso).toLocaleDateString('pl-PL');
 }
+// Krótka etykieta przy kropce na mapie: „teraz”, „5 min”, „14:30” (dziś), „wczoraj 14:30”, „12 gru”
+export function shortAgo(iso, now = Date.now()) {
+  if (!iso) return '';
+  const t = new Date(iso).getTime(), s = Math.max(0, (now - t) / 1000);
+  if (s < 90) return 'teraz';
+  if (s < 3600) return `${Math.round(s / 60)} min`;
+  const day = (x) => new Date(x).toLocaleDateString('pl-PL', { timeZone: 'Europe/Paris' });
+  if (day(t) === day(now)) return hhmm(iso);
+  if (day(t) === day(now - 86400e3)) return `wczoraj ${hhmm(iso)}`;
+  return new Date(iso).toLocaleDateString('pl-PL', { day: 'numeric', month: 'short', timeZone: 'Europe/Paris' });
+}
 export function hhmm(iso) {
   return new Date(iso).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' });
 }
